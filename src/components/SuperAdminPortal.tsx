@@ -46,9 +46,12 @@ import {
   Lock,
   User,
   LogOut,
-  Megaphone
+  Megaphone,
+  Bell
 } from "lucide-react";
 import EmailMarketingPanel from "./admin/EmailMarketingPanel";
+import PushNotificationsPanel from "./admin/PushNotificationsPanel";
+import { disablePush } from "../lib/push/client";
 
 interface SuperAdminPortalProps {
   onNavigateToQuestionnaire?: (inquiryId: string) => void;
@@ -188,7 +191,8 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
       return;
     }
 
-    const redirectTo = `${window.location.origin}${window.location.pathname}#admin`;
+    // Always `/`, even from /admin: it is the address on Supabase's redirect allowlist.
+    const redirectTo = `${window.location.origin}/#admin`;
     const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
     if (error) {
       setLoginError(error.message);
@@ -219,6 +223,9 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
   };
 
   const handleLogout = async () => {
+    // Before signing out, while the session can still delete its own row. Lead
+    // details must not keep arriving on a device nobody is signed in on.
+    await disablePush().catch((error) => console.warn("Could not turn off push", error));
     await supabase.auth.signOut();
   };
 
@@ -231,7 +238,7 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
 
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [activeTab, setActiveTab] = useState<"database" | "meetings" | "outbox" | "smtp" | "marketing">("database");
+  const [activeTab, setActiveTab] = useState<"database" | "meetings" | "outbox" | "smtp" | "marketing" | "notifications">("database");
 
   // SMTP configuration is server-owned. These fields mirror deployment environment values only.
   const [smtpHost, setSmtpHost] = useState("");
@@ -325,6 +332,29 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
       loadData().catch((error) => console.error("Failed to refresh admin data", error));
     }, 3000);
     return () => clearInterval(interval);
+  }, [isLoggedIn]);
+
+  // A tapped notification names the lead to open: in the URL when it opened this
+  // page, or as a message from the service worker when the page was already open.
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    const openInquiry = async (id: string | null) => {
+      if (!id) return;
+      const inquiry = await getInquiry(id);
+      if (!inquiry) return;
+      setActiveTab("database");
+      setSelectedInquiry(inquiry);
+    };
+    const open = (id: string | null) => {
+      openInquiry(id).catch((error) => console.error("Failed to open inquiry from notification", error));
+    };
+    open(new URLSearchParams(window.location.search).get("inquiry"));
+
+    const handleMessage = (event: MessageEvent) => {
+      if (event.data?.type === "open-inquiry") open(event.data.id);
+    };
+    navigator.serviceWorker?.addEventListener("message", handleMessage);
+    return () => navigator.serviceWorker?.removeEventListener("message", handleMessage);
   }, [isLoggedIn]);
 
   // Update selected inquiry sub-states if selectedInquiry changes
@@ -601,6 +631,17 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
               <Megaphone className="w-3.5 h-3.5" />
               Email Blasting
             </button>
+            <button
+              onClick={() => setActiveTab("notifications")}
+              className={`flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg transition-all border-0 cursor-pointer ${
+                activeTab === "notifications"
+                  ? "bg-white text-slate-900 shadow-sm font-extrabold"
+                  : "text-slate-600 hover:text-slate-900 hover:bg-white/30"
+              }`}
+            >
+              <Bell className="w-3.5 h-3.5" />
+              Notifikasi
+            </button>
 
           </div>
 
@@ -618,7 +659,7 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
 
       {/* Statistics Cards Row — lead-pipeline figures, so they are hidden on the
           marketing tab, which carries its own campaign-level counters. */}
-      <div className={`grid grid-cols-2 lg:grid-cols-4 gap-5 ${activeTab === "marketing" ? "hidden" : ""}`}>
+      <div className={`grid grid-cols-2 lg:grid-cols-4 gap-5 ${activeTab === "marketing" || activeTab === "notifications" ? "hidden" : ""}`}>
         {[
           { title: "TOTAL INQUIRY MASUK", val: statTotal, desc: "Lead pendaftaran awal", color: "text-slate-900", bg: "bg-slate-100" },
           { title: "DRAF KUESIONER", val: statDrafts, desc: "Draft dalam pengisian harian", color: "text-amber-600", bg: "bg-amber-500/5" },
@@ -638,6 +679,8 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
 
         {/* Tab 5: Email marketing workspace (campaigns, contacts, templates, tracker) */}
         {activeTab === "marketing" && <EmailMarketingPanel />}
+
+        {activeTab === "notifications" && <PushNotificationsPanel />}
 
         {/* Tab 1: Prospek Table */}
         {activeTab === "database" && (

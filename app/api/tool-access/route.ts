@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { getServiceSupabase, getSupabaseHost, describeFetchFailure, truncateDetail } from "@/src/lib/supabaseService";
 import { validateToolLead, type ToolLead } from "@/src/lib/toolLead";
+import { flushAdminPush } from "@/src/lib/push/server";
 
 export const runtime = "nodejs";
 
@@ -77,6 +78,9 @@ export async function POST(request: NextRequest) {
         { status: 502 },
       );
     }
+
+    // After the response: the visitor is waiting for a calculator to unlock.
+    after(flushAdminPush);
 
     return NextResponse.json({ id: data ?? null }, { status: 201 });
   } catch (err) {

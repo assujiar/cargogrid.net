@@ -10,12 +10,10 @@ import { siteUrl } from "../src/lib/seo";
  * sitemap entry is built from. Deriving it here makes that disagreement
  * impossible.
  *
- * Dropped along the way: `Disallow: /super-admin/`. No such route exists — the
- * admin portal is a hash view on `/` (see HomeRouter), and a URL fragment is
- * never sent to the server, so robots.txt cannot address it either way. The
- * portal is protected by Supabase Auth and the admin_users allowlist. Listing a
- * path here would only advertise it; robots.txt is a public file, and it has
- * never been an access control.
+ * The admin portal (/admin, also `/#admin`) is deliberately not listed. It
+ * carries its own noindex, which a crawler can only see if it may fetch the
+ * page, and it is protected by Supabase Auth and the admin_users allowlist.
+ * robots.txt is a public file and has never been an access control.
  */
 
 // Every one of these already falls under the `*` group below, which allows the

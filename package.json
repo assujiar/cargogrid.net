@@ -14,7 +14,8 @@
     "test:logistics": "tsx e2e/logistics.smoke.ts",
     "test:email": "tsx e2e/email.smoke.ts",
     "test:push": "tsx e2e/push.smoke.ts",
-    "test:browser": "node e2e/tools.browser.mjs"
+    "test:browser": "node e2e/tools.browser.mjs",
+    "test:admin-mobile": "node e2e/admin-mobile.browser.mjs"
   },
   "browserslist": [
     "chrome >= 111",

@@ -13,9 +13,11 @@ const CookieConsentBanner = dynamic(() => import("../CookieConsentBanner"), { ss
 
 interface SiteShellProps {
   children: React.ReactNode;
+  /** The admin portal is an app of its own on phones: see `.cg-site-chrome` in index.css. */
+  admin?: boolean;
 }
 
-export default function SiteShell({ children }: SiteShellProps) {
+export default function SiteShell({ children, admin = false }: SiteShellProps) {
   return (
     // Applies the user's OS-level prefers-reduced-motion preference to every
     // motion/react animation on the page (whileHover, whileInView, etc.)
@@ -29,7 +31,7 @@ export default function SiteShell({ children }: SiteShellProps) {
           scrolls). `clip` clips without becoming scrollable, so the
           two-column tool pages can pin a column. */}
       <div
-        className="min-h-screen bg-navy-dark text-slate-800 flex flex-col font-sans selection:bg-brand-teal/20 selection:text-brand-teal-hover relative overflow-x-clip"
+        className={`min-h-screen bg-navy-dark text-slate-800 flex flex-col font-sans selection:bg-brand-teal/20 selection:text-brand-teal-hover relative overflow-x-clip ${admin ? "cg-admin-shell" : ""}`}
         id="cargogrid-root-container"
       >
         {/* Immersive Soft Neumorphic Ambient Highlights.
@@ -48,7 +50,7 @@ export default function SiteShell({ children }: SiteShellProps) {
           className="absolute bottom-20 right-[10%] w-[600px] h-[600px] rounded-full opacity-60 pointer-events-none z-0 will-change-transform [transform:translateZ(0)] bg-[radial-gradient(circle,rgba(211,224,236,0.9)_0%,rgba(211,224,236,0.5)_38%,rgba(211,224,236,0)_72%)]"
         />
 
-        <div className="relative z-20">
+        <div className="cg-site-chrome relative z-20">
           <Navbar />
         </div>
 
@@ -56,8 +58,12 @@ export default function SiteShell({ children }: SiteShellProps) {
           {children}
         </main>
 
-        <Footer />
-        <CookieConsentBanner />
+        {/* Hiding the banner inside the portal grants nothing: consent stays
+            denied until someone actually answers it. */}
+        <div className="cg-site-chrome contents">
+          <Footer />
+          <CookieConsentBanner />
+        </div>
       </div>
     </MotionConfig>
   );

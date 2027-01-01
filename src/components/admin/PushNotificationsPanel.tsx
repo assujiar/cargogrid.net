@@ -80,7 +80,7 @@ export default function PushNotificationsPanel() {
   });
 
   return (
-    <div className="lg:col-span-12 space-y-5" id="push-notifications-panel">
+    <div className="lg:col-span-12 space-y-5 max-lg:space-y-4" id="push-notifications-panel">
       <div className="nm-emboss bg-white rounded-2xl border-0 p-5 space-y-4">
         <div className="flex items-start gap-3">
           <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${state === "on" ? "bg-emerald-500/10" : "bg-slate-100"}`}>
@@ -110,7 +110,7 @@ export default function PushNotificationsPanel() {
           </p>
         )}
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 max-lg:[&>button]:flex-1 max-lg:[&>button]:justify-center max-lg:[&>button]:whitespace-nowrap">
           {state === "off" && (
             <button
               type="button"
@@ -174,7 +174,7 @@ export default function PushNotificationsPanel() {
                     await (device.endpoint === thisEndpoint ? disablePush() : removeDevice(device.id));
                     return `${device.device_label} dihapus.`;
                   })}
-                  className="p-2.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 bg-transparent border-0 cursor-pointer disabled:opacity-50"
+                  className="p-2.5 max-lg:w-11 max-lg:flex max-lg:justify-center max-lg:items-center rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 bg-transparent border-0 cursor-pointer disabled:opacity-50"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>

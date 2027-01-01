@@ -13,7 +13,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   Users, Search, Upload, Download, Plus, Trash2, Tag, FolderPlus, X, Check,
   Ban, RotateCcw, AlertTriangle, Database, ChevronRight, Mail, Loader2, ShieldCheck,
+  CheckCheck, Ellipsis, FolderMinus, SlidersHorizontal,
 } from "lucide-react";
+import {
+  ActionSheet, Fab, Modal, NoticeBar, Segmented, askConfirm, useBackLayer, useIsPhone, type Notice,
+} from "./mobile";
 import {
   listContacts, listGroups, listAllTags, saveGroup, deleteGroup, addToGroup, removeFromGroup,
   importContacts, importFromLeads, upsertContact, deleteContacts, setContactStatus,
@@ -30,6 +34,10 @@ const STATUS_STYLES: Record<string, string> = {
   cleaned: "bg-slate-100 text-slate-500",
 };
 
+const SUPPRESSION_LABELS: Record<string, string> = {
+  unsubscribe: "Berhenti berlangganan", bounce: "Bounce", complaint: "Lapor spam", manual: "Ditambahkan manual",
+};
+
 const STATUS_LABELS: Record<string, string> = {
   subscribed: "Aktif",
   unsubscribed: "Berhenti",
@@ -37,6 +45,12 @@ const STATUS_LABELS: Record<string, string> = {
   complained: "Spam",
   cleaned: "Dibersihkan",
 };
+
+/** Rows the phone list shows before asking for more. */
+const PHONE_PAGE = 40;
+
+const initials = (contact: EmailContact): string =>
+  (contact.name || contact.email).split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
 
 type Panel = "contacts" | "groups" | "suppressions";
 
@@ -56,7 +70,17 @@ export default function EmailContactsPanel() {
 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
-  const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [notice, setNotice] = useState<Notice>(null);
+
+  const isPhone = useIsPhone();
+  const [phoneLimit, setPhoneLimit] = useState(PHONE_PAGE);
+  const [showFilters, setShowFilters] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
+  const [showGroupPicker, setShowGroupPicker] = useState(false);
+  const activeFilters = [statusFilter !== "all", groupFilter, tagFilter].filter(Boolean).length;
+  const selecting = selected.size > 0;
+  useBackLayer(selecting, () => setSelected(new Set()));
+  useEffect(() => setPhoneLimit(PHONE_PAGE), [search, statusFilter, groupFilter, tagFilter]);
 
   const [showImport, setShowImport] = useState(false);
   const [editContact, setEditContact] = useState<Partial<EmailContact> | null>(null);
@@ -127,13 +151,16 @@ export default function EmailContactsPanel() {
         flash("ok", `${report.checkedDomains} domain diperiksa — semuanya bisa menerima email.`);
         return;
       }
-      const proceed = confirm(
-        `${report.deadDomains.length} dari ${report.checkedDomains} domain tidak punya MX maupun A record, ` +
+      const proceed = await askConfirm({
+        title: "Bersihkan domain mati?",
+        confirmLabel: "Bersihkan kontak",
+        danger: true,
+        message: `${report.deadDomains.length} dari ${report.checkedDomains} domain tidak punya MX maupun A record, ` +
         `sehingga ${report.affectedContacts} kontak dijamin bounce jika dikirimi.\n\n` +
         `Contoh: ${report.deadDomains.slice(0, 8).join(", ")}${report.deadDomains.length > 8 ? ", …" : ""}\n\n` +
         `Bersihkan sekarang? Antrean mereka dibatalkan, kontaknya ditandai "cleaned", dan alamatnya ` +
         `masuk daftar blokir agar tidak hidup lagi lewat import ulang.`,
-      );
+      });
       if (!proceed) return;
 
       const applied = await verifyContactDomains(true);
@@ -145,6 +172,45 @@ export default function EmailContactsPanel() {
       setBusy("");
     }
   };
+
+  // The selection actions, shared by the desktop row and the phone's bottom bar.
+  const addSelectedTo = (groupId: string) => run("group", async () => {
+    await addToGroup(groupId, Array.from(selected));
+    flash("ok", `${selected.size} kontak ditambahkan ke grup.`);
+    setSelected(new Set());
+  });
+  const removeSelectedFromGroup = () => run("ungroup", async () => {
+    await removeFromGroup(groupFilter, Array.from(selected));
+    flash("ok", "Dikeluarkan dari grup.");
+    setSelected(new Set());
+  });
+  const unsubscribeSelected = () => run("unsub", async () => {
+    for (const id of selected) await setContactStatus(id, "unsubscribed", "manual admin");
+    flash("ok", "Ditandai berhenti berlangganan.");
+    setSelected(new Set());
+  });
+  const deleteSelected = async () => {
+    const ok = await askConfirm({
+      title: "Hapus kontak?",
+      message: `Hapus permanen ${selected.size} kontak? Riwayat pengiriman tetap tersimpan.`,
+      confirmLabel: `Hapus ${selected.size} kontak`,
+      danger: true,
+    });
+    if (!ok) return;
+    await run("delete", async () => {
+      await deleteContacts(Array.from(selected));
+      flash("ok", `${selected.size} kontak dihapus.`);
+      setSelected(new Set());
+    });
+  };
+  const resubscribe = (contact: EmailContact) => run("resub", async () => {
+    await setContactStatus(contact.id, "subscribed");
+    flash("ok", `${contact.email} diaktifkan kembali.`);
+  });
+  const unsuppress = (email: string) => run("unsuppress", async () => {
+    await removeSuppression(email);
+    flash("ok", `${email} dikeluarkan dari daftar blokir.`);
+  });
 
   const exportCsv = () => {
     const rows = contacts.map((c) => ({
@@ -164,17 +230,11 @@ export default function EmailContactsPanel() {
   const chip = "px-2.5 py-1 text-[10px] font-bold rounded-lg border-0 cursor-pointer transition-all";
 
   return (
-    <div className="space-y-5">
-      {notice && (
-        <div className={`p-3.5 rounded-xl text-xs font-bold border ${
-          notice.kind === "ok" ? "bg-emerald-500/5 text-emerald-700 border-emerald-500/20" : "bg-red-500/5 text-red-600 border-red-500/20"
-        }`}>
-          {notice.text}
-        </div>
-      )}
+    <div className="space-y-5 max-lg:space-y-4">
+      <NoticeBar notice={notice} />
 
       {/* Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+      <div className="hidden lg:grid grid-cols-2 lg:grid-cols-5 gap-3">
         {[
           { label: "TOTAL KONTAK", value: counts.total || 0, tone: "text-slate-900" },
           { label: "AKTIF", value: counts.subscribed || 0, tone: "text-emerald-600" },
@@ -189,8 +249,20 @@ export default function EmailContactsPanel() {
         ))}
       </div>
 
+      {/* Phone: sub-tabs carry their own counts, so the stat cards are not repeated */}
+      <Segmented
+        label="Jenis data kontak"
+        value={panel}
+        onChange={(id) => { setPanel(id); setSelected(new Set()); }}
+        options={[
+          { id: "contacts", label: "Kontak" },
+          { id: "groups", label: `Grup (${groups.length})` },
+          { id: "suppressions", label: "Daftar Blokir" },
+        ]}
+      />
+
       {/* Sub-tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="hidden lg:flex flex-wrap items-center justify-between gap-3">
         <div className="flex gap-1.5 p-1 bg-slate-200/60 rounded-xl">
           {([
             { id: "contacts", label: "Kontak", icon: Users },
@@ -240,7 +312,39 @@ export default function EmailContactsPanel() {
       {/* CONTACTS ------------------------------------------------------------ */}
       {panel === "contacts" && (
         <>
-          <div className={`${card} p-4 flex flex-col lg:flex-row gap-3 items-stretch lg:items-center`}>
+          {/* Phone: status counts double as the status filter; the rest sits behind two buttons. */}
+          <Segmented
+            label="Filter status kontak"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={[
+              { id: "all", label: "Semua", count: counts.total || 0 },
+              { id: "subscribed", label: "Aktif", count: counts.subscribed || 0 },
+              { id: "unsubscribed", label: "Berhenti", count: counts.unsubscribed || 0 },
+              { id: "bounced", label: "Bounce", count: counts.bounced || 0 },
+            ]}
+          />
+          <div className="lg:hidden flex gap-2">
+            <div className="relative flex-1 min-w-0">
+              <Search className="absolute left-3 top-3 w-5 h-5 text-slate-400" />
+              <input value={search} onChange={(e) => setSearch(e.target.value)} type="search"
+                placeholder="Cari kontak" aria-label="Cari kontak"
+                className="w-full nm-input pl-10 pr-3 focus:outline-none" />
+            </div>
+            <button type="button" onClick={() => setShowFilters(true)}
+              aria-label={activeFilters ? `Filter, ${activeFilters} aktif` : "Filter"}
+              className={`relative w-11 shrink-0 flex items-center justify-center rounded-xl border-0 cursor-pointer ${
+                activeFilters ? "bg-brand-teal text-white" : "bg-white text-slate-700"
+              }`}>
+              <SlidersHorizontal className="w-5 h-5" />
+            </button>
+            <button type="button" onClick={() => setShowMenu(true)} aria-label="Aksi kontak lainnya"
+              className="w-11 shrink-0 flex items-center justify-center rounded-xl border-0 bg-white text-slate-700 cursor-pointer">
+              <Ellipsis className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className={`${card} p-4 hidden lg:flex flex-col lg:flex-row gap-3 items-stretch lg:items-center`}>
             <div className="relative flex-1 min-w-[200px]">
               <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
               <input value={search} onChange={(e) => setSearch(e.target.value)}
@@ -266,17 +370,13 @@ export default function EmailContactsPanel() {
           </div>
 
           {selected.size > 0 && (
-            <div className={`${card} p-3 flex flex-wrap items-center gap-2`}>
+            <div className={`${card} p-3 hidden lg:flex flex-wrap items-center gap-2`}>
               <span className="text-[11px] font-black text-slate-700 mr-1">{selected.size} dipilih</span>
               <select defaultValue="" aria-label="Tambahkan ke grup"
                 onChange={(e) => {
                   const groupId = e.target.value;
                   e.target.selectedIndex = 0;
-                  if (groupId) void run("group", async () => {
-                    await addToGroup(groupId, Array.from(selected));
-                    flash("ok", `${selected.size} kontak ditambahkan ke grup.`);
-                    setSelected(new Set());
-                  });
+                  if (groupId) void addSelectedTo(groupId);
                 }}
                 className="nm-input bg-slate-50 rounded-lg px-3 py-1.5 text-[11px] font-bold text-slate-700 cursor-pointer focus:outline-none">
                 <option value="" disabled>+ Tambah ke grup…</option>
@@ -284,37 +384,88 @@ export default function EmailContactsPanel() {
               </select>
               {groupFilter && (
                 <button type="button" className={`${chip} bg-slate-200 text-slate-700 hover:bg-slate-300`}
-                  onClick={() => void run("ungroup", async () => {
-                    await removeFromGroup(groupFilter, Array.from(selected));
-                    flash("ok", "Dikeluarkan dari grup.");
-                    setSelected(new Set());
-                  })}>
+                  onClick={() => void removeSelectedFromGroup()}>
                   Keluarkan dari grup ini
                 </button>
               )}
               <button type="button" className={`${chip} bg-slate-200 text-slate-700 hover:bg-slate-300`}
-                onClick={() => void run("unsub", async () => {
-                  for (const id of selected) await setContactStatus(id, "unsubscribed", "manual admin");
-                  flash("ok", "Ditandai berhenti berlangganan.");
-                  setSelected(new Set());
-                })}>
+                onClick={() => void unsubscribeSelected()}>
                 <Ban className="w-3 h-3 inline mr-1" /> Berhentikan
               </button>
               <button type="button" className={`${chip} bg-red-50 text-red-600 hover:bg-red-100`}
-                onClick={() => {
-                  if (!confirm(`Hapus permanen ${selected.size} kontak? Riwayat pengiriman tetap tersimpan.`)) return;
-                  void run("delete", async () => {
-                    await deleteContacts(Array.from(selected));
-                    flash("ok", `${selected.size} kontak dihapus.`);
-                    setSelected(new Set());
-                  });
-                }}>
+                onClick={() => void deleteSelected()}>
                 <Trash2 className="w-3 h-3 inline mr-1" /> Hapus
               </button>
             </div>
           )}
 
-          <div className={`${card} overflow-hidden`}>
+          {isPhone && (loading && contacts.length === 0 ? (
+            <p className="cg-rows py-10 text-center text-[14px] font-semibold text-slate-500">
+              <Loader2 className="w-4 h-4 animate-spin inline mr-2" /> Memuat kontak…
+            </p>
+          ) : contacts.length === 0 ? (
+            <div className="cg-rows px-6 py-10 text-center">
+              <Users className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+              <p className="text-[15px] font-bold text-slate-700">Belum ada kontak yang cocok.</p>
+              <p className="text-[13px] text-slate-500 mt-1 mb-4">Import CSV, atau tarik langsung dari tabel prospek.</p>
+              <button type="button" onClick={() => setShowImport(true)}
+                className="px-5 rounded-xl border-0 bg-brand-teal text-[15px] font-bold text-white cursor-pointer">
+                Import kontak
+              </button>
+            </div>
+          ) : (
+            <>
+              <p className="px-1 text-[13px] text-slate-500">Ketuk inisial untuk memilih beberapa kontak sekaligus.</p>
+              <div className="cg-rows">
+                {contacts.slice(0, phoneLimit).map((c) => {
+                  const isSelected = selected.has(c.id);
+                  return (
+                    <div key={c.id} className={`flex items-center ${isSelected ? "bg-brand-teal/5" : ""}`}>
+                      <button type="button" onClick={() => toggleOne(c.id)} aria-pressed={isSelected} aria-label={`Pilih ${c.email}`}
+                        className="shrink-0 self-stretch flex items-center pl-4 pr-3 border-0 bg-transparent cursor-pointer">
+                        <span className={`w-10 h-10 rounded-full flex items-center justify-center text-[14px] font-bold ${
+                          isSelected ? "bg-brand-teal text-white" : "bg-slate-200 text-slate-600"
+                        }`}>
+                          {isSelected ? <Check className="w-5 h-5" /> : initials(c)}
+                        </span>
+                      </button>
+                      <button type="button" onClick={() => (selecting ? toggleOne(c.id) : setEditContact(c))}
+                        className="flex-1 min-w-0 flex items-center gap-2 py-3 pr-3 text-left border-0 bg-transparent cursor-pointer">
+                        <span className="flex-1 min-w-0">
+                          <span className="flex items-center justify-between gap-2">
+                            <span className="truncate text-[16px] font-bold text-slate-900">{c.name || c.email}</span>
+                            <span className={`shrink-0 text-[12px] font-bold px-2 py-0.5 rounded-full ${STATUS_STYLES[c.status]}`}>
+                              {STATUS_LABELS[c.status]}
+                            </span>
+                          </span>
+                          {c.name && <span className="block truncate text-[13px] text-slate-600">{c.email}</span>}
+                          {c.company && <span className="block truncate text-[13px] text-slate-500">{c.company}</span>}
+                          <span className="block truncate text-[12px] text-slate-500 mt-0.5">
+                            Terkirim {c.sent_count} · Dibuka {c.open_count}
+                            {(c.tags || []).length > 0 && <span className="text-brand-teal"> · {c.tags.join(", ")}</span>}
+                          </span>
+                        </span>
+                        <ChevronRight className="w-5 h-5 shrink-0 text-slate-300" aria-hidden="true" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              {contacts.length > phoneLimit && (
+                <button type="button" onClick={() => setPhoneLimit((limit) => limit + PHONE_PAGE)}
+                  className="w-full rounded-xl border-0 bg-white text-[15px] font-bold text-brand-teal cursor-pointer">
+                  Tampilkan lebih banyak ({contacts.length - phoneLimit})
+                </button>
+              )}
+              {contacts.length >= 500 && (
+                <p className="px-1 text-[13px] text-amber-800">
+                  Hanya 500 kontak pertama yang dimuat. Persempit dengan pencarian atau filter untuk melihat sisanya.
+                </p>
+              )}
+            </>
+          ))}
+
+          {!isPhone && <div className={`${card} overflow-hidden`}>
             <div className="overflow-x-auto">
               <table className="w-full text-left">
                 <thead className="bg-slate-50 border-b border-slate-200">
@@ -378,10 +529,7 @@ export default function EmailContactsPanel() {
                           </button>
                           {c.status !== "subscribed" && (
                             <button type="button" title="Aktifkan kembali"
-                              onClick={() => void run("resub", async () => {
-                                await setContactStatus(c.id, "subscribed");
-                                flash("ok", `${c.email} diaktifkan kembali.`);
-                              })}
+                              onClick={() => void resubscribe(c)}
                               className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-slate-100 border-0 bg-transparent cursor-pointer">
                               <RotateCcw className="w-3.5 h-3.5" />
                             </button>
@@ -399,13 +547,28 @@ export default function EmailContactsPanel() {
                 kampanye tetap dihitung dari seluruh database, bukan dari daftar ini.
               </p>
             )}
-          </div>
+          </div>}
+
+          {isPhone && (selecting ? (
+            <div className="cg-tabbar" role="toolbar" aria-label={`${selected.size} kontak dipilih`} style={{ zIndex: 45 }}>
+              <button type="button" onClick={() => setSelected(new Set())}><X className="w-6 h-6" /> {selected.size} dipilih</button>
+              <button type="button" onClick={() => setShowGroupPicker(true)}><FolderPlus className="w-6 h-6" /> Ke grup</button>
+              {groupFilter && (
+                <button type="button" onClick={() => void removeSelectedFromGroup()}><FolderMinus className="w-6 h-6" /> Keluarkan</button>
+              )}
+              <button type="button" onClick={() => void unsubscribeSelected()}><Ban className="w-6 h-6" /> Berhentikan</button>
+              <button type="button" onClick={() => void deleteSelected()} style={{ color: "#b91c1c" }}><Trash2 className="w-6 h-6" /> Hapus</button>
+            </div>
+          ) : (
+            <Fab label="Kontak" icon={Plus} onClick={() => setEditContact({ email: "", lang: "id", tags: [] })} />
+          ))}
         </>
       )}
 
       {/* GROUPS -------------------------------------------------------------- */}
       {panel === "groups" && (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 max-lg:gap-3">
+          <Fab label="Grup" icon={Plus} onClick={() => setEditGroup({ name: "", color: "teal" })} />
           {groups.length === 0 && !loading && (
             <div className={`${card} p-10 text-center md:col-span-2 xl:col-span-3`}>
               <FolderPlus className="w-10 h-10 text-slate-200 mx-auto mb-2" />
@@ -439,10 +602,15 @@ export default function EmailContactsPanel() {
                 </button>
                 <button type="button"
                   onClick={() => {
-                    if (!confirm(`Hapus grup "${g.name}"? Kontaknya tidak ikut terhapus.`)) return;
-                    void run("delgroup", async () => { await deleteGroup(g.id); flash("ok", "Grup dihapus."); });
+                    void askConfirm({
+                      title: "Hapus grup?",
+                      message: `Hapus grup "${g.name}"? Kontaknya tidak ikut terhapus.`,
+                      confirmLabel: "Hapus grup",
+                      danger: true,
+                    }).then((ok) => ok && run("delgroup", async () => { await deleteGroup(g.id); flash("ok", "Grup dihapus."); }));
                   }}
-                  className="px-3 py-2 rounded-lg border-0 cursor-pointer bg-red-50 text-red-600 hover:bg-red-100 transition-all">
+                  aria-label={`Hapus grup ${g.name}`}
+                  className="px-3 max-lg:px-4 py-2 rounded-lg border-0 cursor-pointer bg-red-50 text-red-600 hover:bg-red-100 transition-all">
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -462,7 +630,39 @@ export default function EmailContactsPanel() {
               setiap kali dikirimi ulang. Hapus dari daftar hanya jika Anda yakin alamatnya sudah benar.
             </p>
           </div>
-          <table className="w-full text-left">
+          {isPhone && (suppressions.length === 0 ? (
+            <p className="px-6 py-10 text-center text-[14px] font-semibold text-slate-500">
+              {loading ? "Memuat daftar blokir…" : "Daftar blokir kosong. Belum ada bounce, komplain, atau unsubscribe."}
+            </p>
+          ) : (
+            <>
+              <ul className="divide-y divide-slate-100">
+                {suppressions.slice(0, phoneLimit).map((s) => (
+                  <li key={s.email} className="flex items-center gap-3 pl-4 pr-2 py-2.5">
+                    <div className="flex-1 min-w-0">
+                      <p className="break-all text-[15px] font-bold text-slate-800">{s.email}</p>
+                      <p className="text-[13px] text-slate-500">
+                        {SUPPRESSION_LABELS[s.reason] || s.reason} · {new Date(s.created_at).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}
+                      </p>
+                      {s.detail && <p className="line-clamp-2 break-words text-[12px] text-slate-500">{s.detail}</p>}
+                    </div>
+                    <button type="button" onClick={() => void unsuppress(s.email)}
+                      className="shrink-0 px-2 text-[14px] font-bold text-brand-teal border-0 bg-transparent cursor-pointer">
+                      Keluarkan
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {suppressions.length > phoneLimit && (
+                <button type="button" onClick={() => setPhoneLimit((limit) => limit + PHONE_PAGE)}
+                  className="w-full border-0 border-t border-slate-100 bg-transparent text-[15px] font-bold text-brand-teal cursor-pointer">
+                  Tampilkan lebih banyak ({suppressions.length - phoneLimit})
+                </button>
+              )}
+            </>
+          ))}
+
+          {!isPhone && <table className="w-full text-left">
             <thead className="bg-slate-50 border-b border-slate-200">
               <tr>{["Email", "Alasan", "Detail", "Tanggal", ""].map((h) => (
                 <th key={h} className="p-3 text-[9px] font-black font-mono uppercase tracking-wider text-slate-400">{h}</th>
@@ -484,10 +684,7 @@ export default function EmailContactsPanel() {
                   <td className="p-3 text-[10px] font-mono text-slate-400">{new Date(s.created_at).toLocaleDateString("id-ID")}</td>
                   <td className="p-3">
                     <button type="button"
-                      onClick={() => void run("unsuppress", async () => {
-                        await removeSuppression(s.email);
-                        flash("ok", `${s.email} dikeluarkan dari daftar blokir.`);
-                      })}
+                      onClick={() => void unsuppress(s.email)}
                       className="text-[10px] font-black text-brand-teal hover:underline border-0 bg-transparent cursor-pointer">
                       Keluarkan
                     </button>
@@ -495,8 +692,63 @@ export default function EmailContactsPanel() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table>}
         </div>
+      )}
+
+      {showFilters && (
+        <Modal title="Filter Kontak" onClose={() => setShowFilters(false)}>
+          <div className="space-y-4">
+            {[
+              {
+                label: "Status", value: statusFilter, set: setStatusFilter, empty: "all", all: "Semua status",
+                options: Object.entries(STATUS_LABELS),
+              },
+              {
+                label: "Grup", value: groupFilter, set: setGroupFilter, empty: "", all: "Semua grup",
+                options: groups.map((g) => [g.id, `${g.name} (${g.member_count})`]),
+              },
+              {
+                label: "Tag", value: tagFilter, set: setTagFilter, empty: "", all: "Semua tag",
+                options: tags.map((t) => [t, t]),
+              },
+            ].map((filter) => (
+              <label key={filter.label} className="flex flex-col gap-1.5">
+                <span className="text-[13px] font-semibold text-slate-600">{filter.label}</span>
+                <select value={filter.value} onChange={(e) => filter.set(e.target.value)} className="w-full nm-input px-3">
+                  <option value={filter.empty}>{filter.all}</option>
+                  {filter.options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+                </select>
+              </label>
+            ))}
+            <div className="flex gap-2 pt-1">
+              <button type="button" onClick={() => { setStatusFilter("all"); setGroupFilter(""); setTagFilter(""); }}
+                className="flex-1 rounded-xl border-0 bg-slate-200 text-[15px] font-bold text-slate-700 cursor-pointer">
+                Hapus filter
+              </button>
+              <button type="button" onClick={() => setShowFilters(false)}
+                className="flex-1 rounded-xl border-0 bg-brand-teal text-[15px] font-bold text-white cursor-pointer">
+                Tampilkan {contacts.length}{contacts.length >= 500 ? "+" : ""}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {showMenu && (
+        <ActionSheet title="Kontak" onClose={() => setShowMenu(false)} actions={[
+          { label: "Import kontak", icon: Upload, onSelect: () => setShowImport(true) },
+          { label: "Verifikasi domain", icon: ShieldCheck, onSelect: () => void verifyDomains(), disabled: busy === "verify" },
+          { label: "Ekspor CSV", icon: Download, onSelect: exportCsv, disabled: contacts.length === 0 },
+          { label: `Pilih semua (${contacts.length})`, icon: CheckCheck, onSelect: toggleAll, disabled: contacts.length === 0 || allSelected },
+        ]} />
+      )}
+
+      {showGroupPicker && (
+        <ActionSheet title="Tambah ke grup" onClose={() => setShowGroupPicker(false)}
+          actions={groups.length > 0
+            ? groups.map((g) => ({ label: g.name, icon: FolderPlus, onSelect: () => void addSelectedTo(g.id) }))
+            : [{ label: "Belum ada grup. Buat dulu", icon: Plus, onSelect: () => setEditGroup({ name: "", color: "teal" }) }]} />
       )}
 
       {showImport && (
@@ -518,6 +770,7 @@ export default function EmailContactsPanel() {
             flash("ok", "Kontak disimpan.");
             void reload();
           }}
+          onResubscribe={(contact) => { setEditContact(null); void resubscribe(contact); }}
           onError={(message) => flash("error", message)}
         />
       )}
@@ -537,7 +790,7 @@ export default function EmailContactsPanel() {
       )}
 
       {busy && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-3 rounded-xl bg-slate-900 text-white text-[11px] font-bold shadow-xl">
+        <div className="fixed bottom-6 max-lg:bottom-[calc(var(--cg-tabbar)+80px)] right-6 z-[70] flex items-center gap-2 px-4 py-3 rounded-xl bg-slate-900 text-white text-[11px] font-bold shadow-xl">
           <Loader2 className="w-3.5 h-3.5 animate-spin" /> Memproses…
         </div>
       )}
@@ -681,9 +934,9 @@ function ImportDialog({
             </button>
           </div>
 
-          <div className="max-h-52 overflow-y-auto space-y-2 pr-1">
+          <div className="lg:max-h-52 lg:overflow-y-auto space-y-2 lg:pr-1">
             {parsed.headers.map((header, index) => (
-              <div key={index} className="flex items-center gap-3 p-2.5 rounded-lg bg-slate-50">
+              <div key={index} className="flex max-lg:flex-col max-lg:items-stretch items-center gap-3 max-lg:gap-2 p-2.5 rounded-lg bg-slate-50">
                 <div className="flex-1 min-w-0">
                   <span className="block text-[11px] font-black text-slate-700 truncate">{header || `Kolom ${index + 1}`}</span>
                   <span className="block text-[10px] font-mono text-slate-400 truncate">
@@ -707,14 +960,28 @@ function ImportDialog({
                 placeholder="webinar-agustus, prioritas"
                 className="w-full nm-input bg-white rounded-lg px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-brand-teal" />
             </label>
-            <label className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1.5">
               <span className="text-[9px] text-slate-400 font-black font-mono uppercase tracking-wider">Masukkan ke grup (opsional)</span>
+              {/* A multiple select is a one-line box on Android and iOS, so phones get buttons. */}
+              <span className="lg:hidden flex flex-wrap gap-2">
+                {groups.length === 0 && <span className="text-[13px] text-slate-500">Belum ada grup.</span>}
+                {groups.map((g) => {
+                  const on = groupIds.includes(g.id);
+                  return (
+                    <button key={g.id} type="button" aria-pressed={on}
+                      onClick={() => setGroupIds(on ? groupIds.filter((id) => id !== g.id) : [...groupIds, g.id])}
+                      className={`px-4 rounded-full border-0 text-[14px] font-semibold cursor-pointer ${on ? "bg-brand-teal text-white" : "bg-white text-slate-700"}`}>
+                      {g.name}
+                    </button>
+                  );
+                })}
+              </span>
               <select multiple value={groupIds} aria-label="Grup tujuan"
                 onChange={(e) => setGroupIds(Array.from(e.target.selectedOptions).map((o) => o.value))}
-                className="w-full nm-input bg-white rounded-lg px-3 py-2 text-xs font-semibold focus:outline-none h-[42px]">
+                className="hidden lg:block w-full nm-input bg-white rounded-lg px-3 py-2 text-xs font-semibold focus:outline-none h-[42px]">
                 {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
               </select>
-            </label>
+            </div>
           </div>
 
           {preview && (
@@ -750,11 +1017,12 @@ function ImportDialog({
 // -----------------------------------------------------------------------------
 
 function ContactDialog({
-  contact, onClose, onSave, onError,
+  contact, onClose, onSave, onResubscribe, onError,
 }: {
   contact: Partial<EmailContact>;
   onClose: () => void;
   onSave: (contact: Partial<EmailContact> & { email: string }) => Promise<void>;
+  onResubscribe: (contact: EmailContact) => void;
   onError: (message: string) => void;
 }) {
   const [form, setForm] = useState(contact);
@@ -780,6 +1048,13 @@ function ContactDialog({
   return (
     <Modal title={contact.id ? "Ubah Kontak" : "Kontak Baru"} onClose={onClose}>
       <div className="space-y-3">
+        {/* Desktop has this on the table row. */}
+        {contact.id && contact.status !== "subscribed" && (
+          <button type="button" onClick={() => onResubscribe(contact as EmailContact)}
+            className="lg:hidden w-full flex items-center justify-center gap-2 rounded-xl border-0 bg-emerald-50 text-[15px] font-bold text-emerald-700 cursor-pointer">
+            <RotateCcw className="w-4 h-4" /> Aktifkan kembali
+          </button>
+        )}
         <label className="flex flex-col gap-1.5">
           <span className={label}>Email *</span>
           <input value={form.email || ""} onChange={(e) => set("email", e.target.value)}
@@ -878,37 +1153,5 @@ function GroupDialog({
         </button>
       </div>
     </Modal>
-  );
-}
-
-export function Modal({
-  title, children, onClose, wide,
-}: {
-  title: string;
-  children: React.ReactNode;
-  onClose: () => void;
-  wide?: boolean;
-}) {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 backdrop-blur-sm p-4 overflow-y-auto"
-      onClick={onClose}>
-      <div className={`w-full ${wide ? "max-w-2xl" : "max-w-md"} nm-emboss bg-[#eaf0f6] rounded-2xl p-6 border-0 my-8`}
-        onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-4">
-          <h4 className="font-display font-black text-base text-slate-900">{title}</h4>
-          <button type="button" onClick={onClose} aria-label="Tutup"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200 border-0 bg-transparent cursor-pointer">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
   );
 }

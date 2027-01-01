@@ -157,6 +157,16 @@ removing someone from `admin_users` stops their notifications immediately.
 npm run test:push    # message text, encryption, expired devices
 ```
 
+Below 1024px the portal is laid out as an app (tab bar, pushed screens, bottom
+sheets); the pieces are in `src/components/admin/mobile.tsx`. Its browser test
+walks every screen at iPhone 14 Pro and 360px width with a faked Supabase:
+
+```bash
+export NEXT_PUBLIC_SUPABASE_URL=https://mock.supabase.co NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=test
+npx next build && npx next start -p 3399 &
+npm run test:admin-mobile
+```
+
 ## Analytics & visitor tracking
 
 GA4 and Google Tag Manager are wired to Google Consent Mode v2. Both are opt-in

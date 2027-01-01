@@ -23,8 +23,10 @@ import {
   AlignLeft, AlignCenter, AlignRight, AlignJustify, List, ListOrdered,
   Indent, Outdent, Quote, Link as LinkIcon, Unlink, Image as ImageIcon, Minus,
   Table as TableIcon, Undo2, Redo2, Eraser, Code2, Eye, PanelsTopLeft,
-  Type, Palette, Highlighter, Smartphone, Monitor, Blocks, Braces, X,
+  Type, Palette, Highlighter, Smartphone, Monitor, Blocks, Braces, X, Ellipsis,
+  type LucideIcon,
 } from "lucide-react";
+import { EmailFrame, Modal, useIsPhone } from "./mobile";
 import { MERGE_TAGS, PREVIEW_MERGE, renderCampaignEmail } from "../../lib/email/render";
 
 interface RichEmailEditorProps {
@@ -153,6 +155,8 @@ export default function RichEmailEditor({
   const [imageDialog, setImageDialog] = useState<{ url: string; alt: string; width: string } | null>(null);
   const [showBlocks, setShowBlocks] = useState(false);
   const [showMergeTags, setShowMergeTags] = useState(false);
+  const [showTools, setShowTools] = useState(false);
+  const isPhone = useIsPhone();
 
   const editorRef = useRef<HTMLDivElement>(null);
   const savedRange = useRef<Range | null>(null);
@@ -302,6 +306,15 @@ export default function RichEmailEditor({
     setImageDialog(null);
   }, [imageDialog, insertHtml]);
 
+  const insertDivider = useCallback(() => {
+    insertHtml('<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:16px 0;"><div style="height:1px;background-color:#d8e0e8;line-height:1px;font-size:0;">&nbsp;</div></td></tr></table>');
+  }, [insertHtml]);
+
+  const openImageDialog = useCallback(() => {
+    rememberSelection();
+    setImageDialog({ url: "", alt: "", width: "600" });
+  }, [rememberSelection]);
+
   const insertTable = useCallback(() => {
     insertHtml(
       `<table role="presentation" width="100%" cellpadding="8" cellspacing="0" style="margin:16px 0;border-collapse:collapse;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#4a5c6e;">
@@ -334,13 +347,55 @@ export default function RichEmailEditor({
   );
 
   const btn = "w-8 h-8 flex items-center justify-center rounded-lg text-slate-600 hover:bg-white hover:text-brand-teal transition-all border-0 bg-transparent cursor-pointer disabled:opacity-40";
+  /** Everything the desktop toolbar has that does not fit the phone's one row. */
+  const phoneTools: Array<{ group: string; tools: Array<{ label: string; icon: LucideIcon; run: () => void }> }> = [
+    { group: "Paragraf", tools: [
+      { label: "Judul 1", icon: Heading1, run: () => exec("formatBlock", "<h1>") },
+      { label: "Judul 2", icon: Heading2, run: () => exec("formatBlock", "<h2>") },
+      { label: "Judul 3", icon: Heading3, run: () => exec("formatBlock", "<h3>") },
+      { label: "Biasa", icon: Pilcrow, run: () => exec("formatBlock", "<p>") },
+      { label: "Kutipan", icon: Quote, run: () => exec("formatBlock", "<blockquote>") },
+      { label: "Nomor", icon: ListOrdered, run: () => exec("insertOrderedList") },
+      { label: "Masuk", icon: Indent, run: () => exec("indent") },
+      { label: "Keluar", icon: Outdent, run: () => exec("outdent") },
+    ] },
+    { group: "Perataan", tools: [
+      { label: "Kiri", icon: AlignLeft, run: () => exec("justifyLeft") },
+      { label: "Tengah", icon: AlignCenter, run: () => exec("justifyCenter") },
+      { label: "Kanan", icon: AlignRight, run: () => exec("justifyRight") },
+      { label: "Rata", icon: AlignJustify, run: () => exec("justifyFull") },
+    ] },
+    { group: "Teks", tools: [
+      { label: "Garis bawah", icon: Underline, run: () => exec("underline") },
+      { label: "Coret", icon: Strikethrough, run: () => exec("strikeThrough") },
+      { label: "Bersihkan", icon: Eraser, run: () => exec("removeFormat") },
+      { label: "Ulangi", icon: Redo2, run: () => exec("redo") },
+    ] },
+    { group: "Sisipkan", tools: [
+      { label: "Gambar", icon: ImageIcon, run: openImageDialog },
+      { label: "Tabel", icon: TableIcon, run: insertTable },
+      { label: "Pemisah", icon: Minus, run: insertDivider },
+      { label: "Lepas link", icon: Unlink, run: () => exec("unlink") },
+    ] },
+  ];
+
+  /** The sheet took the focus, so the command runs once it is gone. */
+  const fromSheet = (action: () => void) => {
+    setShowTools(false);
+    setShowBlocks(false);
+    setShowMergeTags(false);
+    setTimeout(action, 0);
+  };
+
+  const phoneBtn = "flex items-center justify-center border-0 bg-transparent text-slate-700 cursor-pointer";
+
   const sep = <span className="w-px h-5 bg-slate-300/70 mx-0.5" aria-hidden="true" />;
 
   return (
-    <div className="nm-emboss bg-white rounded-2xl border-0 overflow-hidden flex flex-col">
+    <div className="nm-emboss bg-white rounded-2xl border-0 overflow-hidden max-lg:overflow-visible flex flex-col">
       {/* Mode switcher */}
-      <div className="flex items-center justify-between gap-3 px-3 py-2 bg-slate-100/80 border-b border-slate-200/70">
-        <div className="flex gap-1 p-0.5 bg-slate-200/70 rounded-lg">
+      <div className="flex items-center justify-between gap-3 px-3 py-2 bg-slate-100/80 max-lg:bg-transparent max-lg:rounded-t-2xl border-b border-slate-200/70">
+        <div className="flex max-lg:flex-1 gap-1 p-0.5 bg-slate-200/70 rounded-lg">
           {([
             { id: "visual", label: "Editor", icon: PanelsTopLeft },
             { id: "html", label: "HTML", icon: Code2 },
@@ -350,7 +405,7 @@ export default function RichEmailEditor({
               key={id}
               type="button"
               onClick={() => setMode(id)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold rounded-md border-0 cursor-pointer transition-all ${
+              className={`flex max-lg:flex-1 items-center justify-center gap-1.5 px-3 max-lg:px-1 py-1.5 text-[11px] font-bold rounded-md border-0 cursor-pointer transition-all ${
                 mode === id ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
               }`}
             >
@@ -360,7 +415,7 @@ export default function RichEmailEditor({
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="hidden lg:flex items-center gap-2">
           {mode === "preview" && (
             <div className="flex gap-1 p-0.5 bg-slate-200/70 rounded-lg">
               <button type="button" onClick={() => setPreviewWidth("desktop")}
@@ -379,8 +434,101 @@ export default function RichEmailEditor({
         </div>
       </div>
 
+      {/* Phone toolbar: one row that stays in view while the email scrolls */}
+      {mode === "visual" && isPhone && (
+        <div className="sticky top-[var(--cg-appbar)] z-20 grid grid-cols-7 bg-white border-b border-slate-200"
+          onMouseDown={(e) => e.preventDefault()} /* keep the caret in the editor */>
+          <button type="button" className={phoneBtn} onClick={() => exec("undo")} aria-label="Urungkan"><Undo2 className="w-5 h-5" /></button>
+          <button type="button" className={phoneBtn} onClick={() => exec("bold")} aria-label="Tebal"><Bold className="w-5 h-5" /></button>
+          <button type="button" className={phoneBtn} onClick={() => exec("italic")} aria-label="Miring"><Italic className="w-5 h-5" /></button>
+          <button type="button" className={phoneBtn} onClick={() => exec("insertUnorderedList")} aria-label="Daftar bullet"><List className="w-5 h-5" /></button>
+          <button type="button" className={phoneBtn} onClick={openLinkDialog} aria-label="Sisipkan tautan"><LinkIcon className="w-5 h-5" /></button>
+          <button type="button" className={phoneBtn} onClick={() => { rememberSelection(); setShowBlocks(true); }} aria-label="Sisipkan blok"><Blocks className="w-5 h-5" /></button>
+          <button type="button" className={phoneBtn} onClick={() => { rememberSelection(); setShowTools(true); }} aria-label="Alat lainnya"><Ellipsis className="w-5 h-5" /></button>
+        </div>
+      )}
+
+      {isPhone && showTools && (
+        <Modal title="Format email" onClose={() => setShowTools(false)}>
+          <div className="space-y-4">
+            <button type="button" onClick={() => { setShowTools(false); setShowMergeTags(true); }}
+              className="w-full flex items-center justify-center gap-2 rounded-xl border-0 bg-white text-[15px] font-bold text-brand-teal cursor-pointer">
+              <Braces className="w-5 h-5" /> Sisipkan nama atau perusahaan penerima
+            </button>
+            {phoneTools.map(({ group, tools }) => (
+              <div key={group}>
+                <h5 className="text-[13px] font-semibold text-slate-600 mb-1.5">{group}</h5>
+                <div className="grid grid-cols-4 gap-2">
+                  {tools.map(({ label, icon: Icon, run }) => (
+                    <button key={label} type="button" onClick={() => fromSheet(run)}
+                      className="flex flex-col items-center justify-center gap-1 py-2 rounded-xl border-0 bg-white text-[12px] font-medium text-slate-700 cursor-pointer">
+                      <Icon className="w-5 h-5" /> {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Jenis huruf">
+                <select defaultValue="" onChange={(e) => { const font = e.target.value; fromSheet(() => applyFontFamily(font)); }} className="w-full nm-input px-3">
+                  <option value="" disabled>Pilih</option>
+                  {FONT_FAMILIES.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+                </select>
+              </Field>
+              <Field label="Ukuran">
+                <select defaultValue="" onChange={(e) => { const size = Number(e.target.value); fromSheet(() => applyFontSize(size)); }} className="w-full nm-input px-3">
+                  <option value="" disabled>Pilih</option>
+                  {FONT_SIZES.map((s) => <option key={s} value={s}>{s}px</option>)}
+                </select>
+              </Field>
+            </div>
+            {([
+              { label: "Warna teks", command: "foreColor" },
+              { label: "Warna latar teks", command: "hiliteColor" },
+            ]).map(({ label, command }) => (
+              <div key={command}>
+                <h5 className="text-[13px] font-semibold text-slate-600 mb-1.5">{label}</h5>
+                <div className="grid grid-cols-5 gap-2">
+                  {SWATCHES.map((color) => (
+                    <button key={color} type="button" aria-label={`${label} ${color}`} onClick={() => fromSheet(() => exec(command, color))}
+                      className="rounded-xl border border-slate-300 cursor-pointer" style={{ backgroundColor: color }} />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Modal>
+      )}
+
+      {isPhone && showBlocks && (
+        <Modal title="Sisipkan blok" onClose={() => setShowBlocks(false)}>
+          <div className="cg-rows">
+            {BLOCKS.map((block) => (
+              <button key={block.id} type="button" onClick={() => fromSheet(() => insertHtml(block.html))}
+                className="w-full px-4 py-3 text-left text-[15px] font-semibold text-slate-800 border-0 bg-transparent cursor-pointer">
+                {block.label}
+              </button>
+            ))}
+          </div>
+        </Modal>
+      )}
+
+      {isPhone && showMergeTags && (
+        <Modal title="Diganti otomatis per penerima" onClose={() => setShowMergeTags(false)}>
+          <div className="cg-rows">
+            {MERGE_TAGS.map((tag) => (
+              <button key={tag.tag} type="button" onClick={() => fromSheet(() => insertHtml(`{{${tag.tag}}}`))}
+                className="w-full px-4 py-2.5 text-left border-0 bg-transparent cursor-pointer">
+                <span className="block text-[15px] font-semibold text-slate-800">{tag.label}</span>
+                <span className="block text-[13px] text-brand-teal">{`{{${tag.tag}}}`}</span>
+              </button>
+            ))}
+          </div>
+        </Modal>
+      )}
+
       {/* Toolbar */}
-      {mode === "visual" && (
+      {mode === "visual" && !isPhone && (
         <div
           className="flex flex-wrap items-center gap-0.5 px-2 py-1.5 bg-slate-50 border-b border-slate-200/70"
           onMouseDown={(e) => e.preventDefault()} /* keep the caret in the editor */
@@ -446,9 +594,9 @@ export default function RichEmailEditor({
 
           <button type="button" className={btn} onClick={openLinkDialog} title="Sisipkan tautan"><LinkIcon className="w-4 h-4" /></button>
           <button type="button" className={btn} onClick={() => exec("unlink")} title="Hapus tautan"><Unlink className="w-4 h-4" /></button>
-          <button type="button" className={btn} onClick={() => { rememberSelection(); setImageDialog({ url: "", alt: "", width: "600" }); }} title="Sisipkan gambar"><ImageIcon className="w-4 h-4" /></button>
+          <button type="button" className={btn} onClick={openImageDialog} title="Sisipkan gambar"><ImageIcon className="w-4 h-4" /></button>
           <button type="button" className={btn} onClick={insertTable} title="Sisipkan tabel"><TableIcon className="w-4 h-4" /></button>
-          <button type="button" className={btn} onClick={() => insertHtml('<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:16px 0;"><div style="height:1px;background-color:#d8e0e8;line-height:1px;font-size:0;">&nbsp;</div></td></tr></table>')} title="Garis pemisah"><Minus className="w-4 h-4" /></button>
+          <button type="button" className={btn} onClick={insertDivider} title="Garis pemisah"><Minus className="w-4 h-4" /></button>
           <button type="button" className={btn} onClick={() => exec("removeFormat")} title="Bersihkan format"><Eraser className="w-4 h-4" /></button>
           {sep}
 
@@ -508,8 +656,8 @@ export default function RichEmailEditor({
           role="textbox"
           aria-multiline="true"
           aria-label="Isi email"
-          className="cg-email-editor px-6 py-5 outline-none overflow-y-auto text-[15px] leading-relaxed text-slate-700"
-          style={{ minHeight, maxHeight: 640, fontFamily: "Arial, Helvetica, sans-serif" }}
+          className="cg-email-editor px-6 max-lg:px-4 py-5 outline-none overflow-y-auto max-lg:overflow-y-visible max-lg:overflow-x-hidden break-words text-[15px] leading-relaxed text-slate-700"
+          style={{ minHeight, maxHeight: isPhone ? undefined : 640, fontFamily: "Arial, Helvetica, sans-serif" }}
         />
       )}
 
@@ -519,13 +667,17 @@ export default function RichEmailEditor({
           onChange={(e) => { lastEmitted.current = e.target.value; onChange(e.target.value); }}
           spellCheck={false}
           aria-label="Sumber HTML email"
-          className="w-full px-4 py-4 font-mono text-[12px] leading-relaxed text-slate-700 bg-slate-50 border-0 outline-none resize-y"
+          className="w-full px-4 py-4 max-lg:rounded-b-2xl font-mono text-[12px] leading-relaxed text-slate-700 bg-slate-50 border-0 outline-none resize-y"
           style={{ minHeight, maxHeight: 640 }}
           placeholder="<p>Tulis HTML email di sini…</p>"
         />
       )}
 
-      {mode === "preview" && (
+      {mode === "preview" && isPhone && (
+        <div className="overflow-hidden rounded-b-2xl"><EmailFrame html={previewHtml} title="Pratinjau email" /></div>
+      )}
+
+      {mode === "preview" && !isPhone && (
         <div className="bg-slate-200/50 p-4 overflow-y-auto flex justify-center" style={{ minHeight, maxHeight: 640 }}>
           <iframe
             title="Pratinjau email"
@@ -647,6 +799,24 @@ function DialogShell({
   onClose: () => void;
   onConfirm: () => void;
 }) {
+  const isPhone = useIsPhone();
+  const buttons = (
+    <div className="flex gap-2 pt-1">
+      <button type="button" onClick={onClose}
+        className="flex-1 py-2.5 text-[11px] font-black uppercase tracking-wider rounded-xl border-0 cursor-pointer bg-slate-200 text-slate-600 hover:bg-slate-300 transition-all">
+        Batal
+      </button>
+      <button type="button" onClick={onConfirm}
+        className="flex-1 py-2.5 text-[11px] font-black uppercase tracking-wider rounded-xl border-0 cursor-pointer bg-brand-teal text-white hover:bg-brand-teal-hover transition-all">
+        Sisipkan
+      </button>
+    </div>
+  );
+
+  if (isPhone) {
+    return <Modal title={title} onClose={onClose}><div className="flex flex-col gap-4">{children}{buttons}</div></Modal>;
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4"
       onClick={onClose}>
@@ -660,16 +830,7 @@ function DialogShell({
           </button>
         </div>
         {children}
-        <div className="flex gap-2 pt-1">
-          <button type="button" onClick={onClose}
-            className="flex-1 py-2.5 text-[11px] font-black uppercase tracking-wider rounded-xl border-0 cursor-pointer bg-slate-200 text-slate-600 hover:bg-slate-300 transition-all">
-            Batal
-          </button>
-          <button type="button" onClick={onConfirm}
-            className="flex-1 py-2.5 text-[11px] font-black uppercase tracking-wider rounded-xl border-0 cursor-pointer bg-brand-teal text-white hover:bg-brand-teal-hover transition-all">
-            Sisipkan
-          </button>
-        </div>
+        {buttons}
       </div>
     </div>
   );

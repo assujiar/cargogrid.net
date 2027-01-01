@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import SiteShell from "../../src/components/chrome/SiteShell";
 import AdminRoute from "../../src/components/admin/AdminRoute";
 
@@ -14,9 +14,16 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "CG Admin", statusBarStyle: "default" },
 };
 
+// `cover` lets the title bar and tab bar run under the notch and the home
+// indicator, as they do in an installed app.
+export const viewport: Viewport = {
+  themeColor: "#eaf0f6",
+  viewportFit: "cover",
+};
+
 export default function AdminPage() {
   return (
-    <SiteShell>
+    <SiteShell admin>
       <AdminRoute />
     </SiteShell>
   );

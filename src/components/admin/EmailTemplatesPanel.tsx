@@ -16,7 +16,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { LayoutTemplate, Plus, Trash2, Copy, Loader2, Sparkles, ChevronLeft, Save } from "lucide-react";
 import RichEmailEditor from "./RichEmailEditor";
-import { Modal } from "./EmailContactsPanel";
+import { Fab, NoticeBar, PushedScreen, askConfirm, type Notice } from "./mobile";
 import { listTemplates, saveTemplate, deleteTemplate } from "../../lib/email/marketingClient";
 import type { EmailTemplate } from "../../lib/email/types";
 
@@ -86,7 +86,7 @@ export default function EmailTemplatesPanel() {
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<Partial<EmailTemplate> | null>(null);
   const [seeding, setSeeding] = useState(false);
-  const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [notice, setNotice] = useState<Notice>(null);
 
   const flash = useCallback((kind: "ok" | "error", text: string) => {
     setNotice({ kind, text });
@@ -120,27 +120,23 @@ export default function EmailTemplatesPanel() {
 
   const card = "nm-emboss bg-white rounded-2xl border-0";
 
-  if (editing) {
-    return (
+  const openNew = () => setEditing({ name: "", subject: "", html: "", category: "general" });
+
+  return (
+    <div className="min-w-0">
+    <NoticeBar notice={notice} />
+    {editing && (
       <TemplateEditor
         template={editing}
         onBack={() => { setEditing(null); void reload(); }}
         onFlash={flash}
       />
-    );
-  }
-
-  return (
-    <div className="space-y-5">
-      {notice && (
-        <div className={`p-3.5 rounded-xl text-xs font-bold border ${
-          notice.kind === "ok" ? "bg-emerald-500/5 text-emerald-700 border-emerald-500/20" : "bg-red-500/5 text-red-600 border-red-500/20"
-        }`}>{notice.text}</div>
-      )}
+    )}
+    <div className={`space-y-5 max-lg:space-y-4 ${editing ? "lg:hidden" : ""}`}>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="font-display font-black text-base text-slate-900">Template Email</h3>
+          <h3 className="font-display font-black text-base text-slate-900 max-lg:hidden">Template Email</h3>
           <p className="text-[11px] text-slate-500 font-semibold mt-0.5">
             Rangka email siap pakai. Memuat template ke kampanye menyalin isinya — mengubah template
             tidak mengubah kampanye yang sudah dibuat.
@@ -153,8 +149,8 @@ export default function EmailTemplatesPanel() {
               {seeding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />} Muat Contoh
             </button>
           )}
-          <button type="button" onClick={() => setEditing({ name: "", subject: "", html: "", category: "general" })}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-[11px] font-black uppercase tracking-wider rounded-xl border-0 cursor-pointer bg-brand-teal text-white hover:bg-brand-teal-hover transition-all">
+          <button type="button" onClick={openNew}
+            className="hidden lg:flex items-center gap-1.5 px-3.5 py-2 text-[11px] font-black uppercase tracking-wider rounded-xl border-0 cursor-pointer bg-brand-teal text-white hover:bg-brand-teal-hover transition-all">
             <Plus className="w-3.5 h-3.5" /> Template Baru
           </button>
         </div>
@@ -199,15 +195,20 @@ export default function EmailTemplatesPanel() {
                   className="flex-1 py-2 text-[10px] font-black uppercase tracking-wider rounded-lg border-0 cursor-pointer bg-brand-teal text-white hover:bg-brand-teal-hover transition-all">
                   Ubah
                 </button>
-                <button type="button" title="Duplikat"
+                <button type="button" title="Duplikat" aria-label={`Duplikat ${t.name}`}
                   onClick={() => void saveTemplate({ ...t, id: undefined, name: `${t.name} (salinan)` }).then(reload)}
                   className="px-3 py-2 rounded-lg border-0 cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200 transition-all">
                   <Copy className="w-3.5 h-3.5" />
                 </button>
-                <button type="button" title="Hapus"
+                <button type="button" title="Hapus" aria-label={`Hapus ${t.name}`}
                   onClick={() => {
-                    if (!confirm(`Hapus template "${t.name}"?`)) return;
-                    void deleteTemplate(t.id).then(reload).catch((e) => flash("error", (e as Error).message));
+                    void askConfirm({
+                      title: "Hapus template?",
+                      message: `Hapus template "${t.name}"?`,
+                      confirmLabel: "Hapus template",
+                      danger: true,
+                    }).then((ok) => ok && deleteTemplate(t.id).then(reload))
+                      .catch((e) => flash("error", (e as Error).message));
                   }}
                   className="px-3 py-2 rounded-lg border-0 cursor-pointer bg-red-50 text-red-600 hover:bg-red-100 transition-all">
                   <Trash2 className="w-3.5 h-3.5" />
@@ -217,6 +218,8 @@ export default function EmailTemplatesPanel() {
           </div>
         ))}
       </div>
+    </div>
+    <Fab label="Template" icon={Plus} onClick={openNew} />
     </div>
   );
 }
@@ -249,8 +252,17 @@ function TemplateEditor({
   const label = "text-[9px] text-slate-400 font-black font-mono uppercase tracking-wider";
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <PushedScreen
+      title={form.id ? "Ubah Template" : "Template Baru"}
+      onBack={onBack}
+      action={
+        <button type="button" onClick={() => void submit()} disabled={saving}
+          className="px-2 text-[16px] font-bold text-brand-teal border-0 bg-transparent cursor-pointer disabled:opacity-50">
+          {saving ? "Menyimpan…" : "Simpan"}
+        </button>
+      }
+    >
+      <div className="hidden lg:flex flex-wrap items-center justify-between gap-3">
         <button type="button" onClick={onBack}
           className="flex items-center gap-1.5 text-[11px] font-black text-slate-600 hover:text-brand-teal border-0 bg-transparent cursor-pointer">
           <ChevronLeft className="w-4 h-4" /> Kembali ke daftar template
@@ -290,6 +302,6 @@ function TemplateEditor({
         subject={form.subject || ""}
         preheader={form.preheader || ""}
       />
-    </div>
+    </PushedScreen>
   );
 }

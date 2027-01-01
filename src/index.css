@@ -410,3 +410,343 @@ body {
   color: #94a3b8;
   font-style: italic;
 }
+
+/* -----------------------------------------------------------------------------
+   Admin portal on phones (src/components/admin/mobile.tsx)
+   -----------------------------------------------------------------------------
+   Below `lg` the portal is laid out like an iPhone app: title bar, tab bar,
+   screens that slide in, bottom sheets. Reference device is the iPhone 14 Pro
+   (393 x 852). These rules are unlayered on purpose: they have to win over the
+   Tailwind utilities and the .nm-* classes the desktop layout keeps using. */
+@media (max-width: 1023.98px) {
+  /* The marketing site's own chrome has no place inside the app. The attribute
+     covers /#admin, where the portal mounts inside the public page; the class
+     is in the server's HTML for /admin, so nothing flashes before it loads. */
+  html[data-admin-app] .cg-site-chrome,
+  .cg-admin-shell .cg-site-chrome {
+    display: none;
+  }
+  html[data-admin-app] #page-main-flow,
+  .cg-admin-shell #page-main-flow {
+    padding-top: 0;
+  }
+
+  .cg-admin {
+    --cg-tabbar: calc(56px + env(safe-area-inset-bottom));
+    --cg-appbar: calc(52px + env(safe-area-inset-top));
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  /* Soft neumorphic shadows need desktop-sized gaps; here they turn to mud. */
+  .cg-admin .nm-emboss,
+  .cg-admin .nm-emboss-sm {
+    background-color: #ffffff;
+    border: 0;
+    box-shadow: 0 1px 2px rgba(45, 59, 74, 0.07);
+  }
+  .cg-admin .nm-deboss {
+    background-color: #f2f6fa;
+    border: 0;
+    box-shadow: none;
+  }
+  .cg-admin .nm-btn {
+    background-color: #ffffff;
+    border: 1px solid #d8e0e8;
+    box-shadow: none;
+  }
+  .cg-admin .nm-btn-accent {
+    background: var(--color-brand-teal);
+    box-shadow: none;
+  }
+  .cg-admin .nm-emboss-teal {
+    border: 0;
+    box-shadow: none;
+  }
+
+  /* 16px is the size below which iOS zooms the page when a field gets focus. */
+  .cg-admin.cg-admin input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  .cg-admin.cg-admin select,
+  .cg-admin.cg-admin textarea {
+    font-size: 16px;
+    min-height: 44px;
+    max-width: 100%;
+  }
+  .cg-admin .nm-input {
+    background-color: #ffffff;
+    border: 1px solid #d3dce5;
+    border-radius: 12px;
+    box-shadow: none;
+  }
+  .cg-admin .nm-input:focus {
+    border-color: var(--color-brand-teal);
+    box-shadow: 0 0 0 3px rgba(0, 109, 128, 0.18);
+  }
+  .cg-admin input[type="checkbox"] {
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+  }
+  /* iOS gives date and time fields an intrinsic width that overflows a grid. */
+  .cg-admin input[type="date"],
+  .cg-admin input[type="time"],
+  .cg-admin input[type="datetime-local"] {
+    -webkit-appearance: none;
+    appearance: none;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .cg-admin button:not(.cg-mini),
+  .cg-admin a[class*="rounded-xl"] {
+    min-height: 44px;
+  }
+  .cg-admin button[aria-pressed="true"].nm-emboss {
+    box-shadow: 0 0 0 2px var(--color-brand-teal);
+  }
+  .cg-admin button:active {
+    opacity: 0.6;
+  }
+
+  /* The desktop portal sets most labels at 9-11px, which is unreadable in the hand. */
+  .cg-admin .text-\[8px\],
+  .cg-admin .text-\[9px\] {
+    font-size: 11px;
+    letter-spacing: 0;
+  }
+  .cg-admin .text-\[10px\] {
+    font-size: 12px;
+  }
+  .cg-admin .text-\[11px\] {
+    font-size: 13px;
+  }
+  .cg-admin .text-xs {
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  /* Shouted, monospaced labels are the desktop portal's look, not a phone's. */
+  .cg-admin .uppercase {
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  .cg-admin .font-mono:not(input):not(textarea) {
+    font-family: var(--font-sans);
+  }
+  .cg-admin .font-black,
+  .cg-admin .font-extrabold {
+    font-weight: 700;
+  }
+  .cg-admin .text-slate-400 {
+    color: #64748b;
+  }
+  /* Field icons were placed for the shorter desktop inputs. */
+  .cg-admin .relative:has(> input) > svg.absolute {
+    top: 50%;
+    transform: translateY(-50%);
+  }
+
+  .cg-appbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    min-height: var(--cg-appbar);
+    padding: env(safe-area-inset-top) 8px 0;
+    background: rgba(246, 249, 252, 0.97);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid #dbe3eb;
+  }
+
+  .cg-screen.cg-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0;
+    border-radius: 0;
+    background-color: #eaf0f6;
+    box-shadow: none;
+  }
+  .cg-screen-body {
+    flex: 1 0 auto;
+    width: 100%;
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 16px 16px calc(24px + env(safe-area-inset-bottom));
+  }
+  .cg-actionbar {
+    position: sticky;
+    bottom: 0;
+    z-index: 30;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    background: #f6f9fc;
+    border-top: 1px solid #dbe3eb;
+  }
+  .cg-slide-in {
+    animation: cg-slide-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .cg-tabbar {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 40;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    height: var(--cg-tabbar);
+    padding: 0 4px env(safe-area-inset-bottom);
+    background: rgba(246, 249, 252, 0.97);
+    backdrop-filter: blur(16px);
+    border-top: 1px solid #dbe3eb;
+  }
+  .cg-tabbar button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    border: 0;
+    background: transparent;
+    color: #5b6b7c;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .cg-tabbar button[aria-current] {
+    color: var(--color-brand-teal);
+    font-weight: 700;
+  }
+
+  .cg-fab {
+    position: fixed;
+    right: 16px;
+    bottom: calc(var(--cg-tabbar) + 16px);
+    z-index: 35;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 52px;
+    padding: 0 20px 0 16px;
+    border: 0;
+    border-radius: 9999px;
+    background: var(--color-brand-teal);
+    color: #ffffff;
+    font-size: 15px;
+    font-weight: 700;
+    box-shadow: 0 6px 18px rgba(0, 77, 90, 0.32);
+  }
+
+  .cg-segmented {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 2px;
+    padding: 3px;
+    border-radius: 12px;
+    background: #d9e2eb;
+  }
+  .cg-segmented button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    min-height: 40px;
+    padding: 4px 2px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: #4a5c6e;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .cg-segmented strong {
+    font-size: 17px;
+    line-height: 1.25;
+    color: #2d3b4a;
+  }
+  .cg-segmented strong + span {
+    font-size: 11px;
+  }
+  .cg-segmented button[aria-pressed="true"] {
+    background: #ffffff;
+    color: var(--color-brand-teal);
+    font-weight: 700;
+    box-shadow: 0 1px 3px rgba(45, 59, 74, 0.16);
+  }
+  .cg-segmented button[aria-pressed="true"] strong {
+    color: var(--color-brand-teal);
+  }
+
+  /* Inset grouped list. */
+  .cg-rows {
+    overflow: hidden;
+    border-radius: 16px;
+    background: #ffffff;
+    box-shadow: 0 1px 2px rgba(45, 59, 74, 0.07);
+  }
+  .cg-rows > * + * {
+    border-top: 1px solid #e9eef3;
+  }
+
+  .cg-admin .cg-sheet {
+    display: flex;
+    flex-direction: column;
+    max-width: 720px;
+    max-height: calc(100dvh - env(safe-area-inset-top) - 24px);
+    border-radius: 20px 20px 0 0;
+    background-color: #eef3f8;
+  }
+  .cg-sheet-head {
+    padding: 8px 12px 6px 20px;
+    touch-action: none;
+  }
+  .cg-sheet-body {
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 6px 20px calc(20px + env(safe-area-inset-bottom));
+  }
+  .cg-sheet-backdrop {
+    animation: fadeIn 200ms ease-out;
+  }
+
+  .cg-admin .cg-toast {
+    position: fixed;
+    top: calc(var(--cg-appbar) + 8px);
+    pointer-events: none;
+    left: 12px;
+    right: 12px;
+    z-index: 80;
+    max-width: 560px;
+    margin: 0 auto;
+    border: 0;
+    background: #14532d;
+    color: #ffffff;
+    overflow-wrap: anywhere;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.28);
+    animation: cg-toast-in 220ms ease-out;
+  }
+  .cg-admin .cg-toast-error {
+    background: #991b1b;
+  }
+}
+
+@keyframes cg-slide-in {
+  from { transform: translateX(100%); }
+}
+@keyframes cg-toast-in {
+  from { opacity: 0; transform: translateY(-12px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cg-slide-in,
+  .cg-toast {
+    animation: none !important;
+  }
+}

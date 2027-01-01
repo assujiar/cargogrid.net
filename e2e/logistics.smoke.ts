@@ -316,10 +316,10 @@ console.log("\nfleet cost");
 // for its own sample inputs (Vehicle CV034, 6x4 tractor + 3-axle semi). If this
 // block ever fails, the port has drifted from the model it was derived from.
 // The shipped defaults leave toll and ferry at zero so an unfilled field
-// cannot masquerade as a real tariff. The source sample used a 1.2m toll, so
-// it is restored here -- otherwise this block would be testing the defaults
+// cannot masquerade as a real tariff. The source sample used a 1.2m toll
+// and 13.500 fuel, so both are restored here -- otherwise this block would be testing the defaults
 // rather than the model.
-const sample: FleetCostInput = { ...FLEET_COST_DEFAULTS, tripsPerYear: 240, tollPerTrip: 1_200_000 };
+const sample: FleetCostInput = { ...FLEET_COST_DEFAULTS, tripsPerYear: 240, tollPerTrip: 1_200_000, fuelPricePerLitre: 13_500 };
 const cost = calculateFleetCost(sample);
 
 check("effective annual km = planned x availability", cost.effectiveAnnualKm, 102_000);
@@ -369,6 +369,7 @@ check("100% margin target guarded", calculateFleetCost({ ...sample, targetGrossM
 
 // Shipped defaults must not smuggle in a route-specific tariff: a plausible
 // number nobody checked is worse than an empty field somebody has to fill.
+check("fuel defaults to the subsidised diesel price", FLEET_COST_DEFAULTS.fuelPricePerLitre, 6_800);
 check("toll defaults to zero", FLEET_COST_DEFAULTS.tollPerTrip, 0);
 check("ferry defaults to zero", FLEET_COST_DEFAULTS.ferryPerTrip, 0);
 

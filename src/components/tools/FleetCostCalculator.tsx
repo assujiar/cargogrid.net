@@ -53,7 +53,7 @@ const TIPS = {
   tracking: "Biaya GPS, langganan sistem, dan lisensi untuk kendaraan ini setahun.",
   overhead: "Porsi biaya kantor, admin armada, dan dispatch yang dibebankan ke kendaraan ini setahun.",
   fuelPrice:
-    "Harga bahan bakar per liter yang benar-benar Anda bayar di rute ini. Solar subsidi dan nonsubsidi bisa berselisih beberapa kali lipat, jadi jangan pakai angka awalnya begitu saja.",
+    "Harga bahan bakar per liter yang benar-benar Anda bayar di rute ini. Angka awalnya harga solar subsidi. Kalau armada Anda memakai solar nonsubsidi, ganti angkanya karena harganya bisa beberapa kali lipat.",
   fuelLoaded: "Berapa kilometer ditempuh per liter saat membawa muatan. Ambil dari catatan pengisian solar Anda sendiri.",
   fuelEmpty: "Berapa kilometer per liter saat jalan tanpa muatan. Biasanya lebih irit daripada saat bermuatan.",
   additive: "Biaya cairan aditif seperti AdBlue per kilometer. Isi 0 bila kendaraan tidak memakainya.",
@@ -93,7 +93,7 @@ const TIPS_EN = {
   tracking: "GPS, system subscription, and license cost for this vehicle per year.",
   overhead: "The share of office cost, fleet admin, and dispatch charged to this vehicle per year.",
   fuelPrice:
-    "The fuel price per litre you actually pay on this route. Subsidised and non-subsidised diesel can differ several times over, so don't rely on the starting figure.",
+    "The fuel price per litre you actually pay on this route. The starting figure is the subsidised diesel price. If your fleet runs on non-subsidised diesel, replace it, since that can cost several times more.",
   fuelLoaded: "How many kilometres per litre while carrying a load. Take this from your own fuel log.",
   fuelEmpty: "How many kilometres per litre while running empty. Usually more efficient than while loaded.",
   additive: "The cost of additive fluids like AdBlue per kilometre. Enter 0 if the vehicle doesn't use one.",
@@ -659,8 +659,8 @@ export default function FleetCostCalculator() {
               tip={isEn ? TIPS_EN.fuelEmpty : TIPS.fuelEmpty}
               hint={
                 isEn
-                  ? "Calculated separately from loaded consumption. Fuel is the largest cost item."
-                  : "Dihitung terpisah dari konsumsi bermuatan. Bahan bakar adalah pos biaya terbesar."
+                  ? "Calculated separately from loaded consumption."
+                  : "Dihitung terpisah dari konsumsi bermuatan."
               }
             />
             <NumberField label={isEn ? "Additive fluid" : "Cairan aditif"} value={input.additivePerKm} onChange={set("additivePerKm")} min={0} step={50} suffix="Rp/km" tip={isEn ? TIPS_EN.additive : TIPS.additive} />

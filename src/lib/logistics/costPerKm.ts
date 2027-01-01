@@ -25,7 +25,7 @@
  * 2. **Konsumsi bahan bakar isi dan kosong dihitung terpisah.** Selisihnya
  *    nyata -- pada contoh sumber, 2,5 berbanding 3,2 km per liter -- dan
  *    memakai satu angka rata-rata menggeser hasilnya beberapa persen pada pos
- *    biaya yang justru paling besar.
+ *    biaya yang besar.
  *
  * Tidak ada satu pun tarif yang ditanam di sini. Harga solar, tarif tol, dan
  * tarif penyeberangan berbeda per rute dan per tanggal; seluruhnya masuk
@@ -527,7 +527,9 @@ export const FLEET_COST_DEFAULTS: FleetCostInput = {
   crewFixedPerYear: 120_000_000,
   trackingSubscriptionPerYear: 12_000_000,
   overheadPerYear: 90_000_000,
-  fuelPricePerLitre: 13_500,
+  // Solar subsidi (Biosolar), Rp6.800 per 28 Desember 2026. Dipilih pemilik
+  // situs; nonsubsidi jauh di atasnya, dan keterangan kolomnya menyebut itu.
+  fuelPricePerLitre: 6_800,
   fuelKmPerLitreLoaded: 2.5,
   fuelKmPerLitreEmpty: 3.2,
   additivePerKm: 250,

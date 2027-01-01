@@ -16,7 +16,7 @@ import { getTool, tools } from "../src/content/tools";
 import { CONTAINER_SPECS } from "../src/content/reference/containers";
 import { GLOSSARY } from "../src/content/reference/glossary";
 import type { LoadPlanInput } from "../src/lib/logistics/truckLoad";
-import { checkCompliance, planLoad } from "../src/lib/logistics/truckLoad";
+import { checkCompliance, estimatedTareKg, planLoad } from "../src/lib/logistics/truckLoad";
 import { cargoVolume, loadableArchetypes, VEHICLE_ARCHETYPES, VEHICLE_CLASS_LABELS } from "../src/content/reference/vehicles";
 import { DIMENSION_LIMITS, ferryClassForLength, ROAD_CLASSES, tollClassForAxles } from "../src/content/reference/regulations";
 import type { FreeTimeInput } from "../src/lib/logistics/freeTime";
@@ -29,6 +29,7 @@ import {
   fleetProfileForClass,
   FLEET_COST_DEFAULTS,
   maintenanceFromRatios,
+  ownershipCostsForPrice,
   ROUTE_PATTERNS,
 } from "../src/lib/logistics/costPerKm";
 
@@ -154,6 +155,24 @@ const exact = planLoad({ ...fleetInput, desiredQuantity: 48 });
 check("fleet: an exact multiple fills the last truck", exact.remainderCartons, 24);
 check("fleet: an exact multiple needs no extra truck", exact.trucksNeeded, 2);
 
+// 2.4 / 0.4 is 5.999... in floating point. A bare floor lost a whole row in both
+// width and height here and reported 750 instead of 30 x 6 x 6.
+const exactBody: LoadPlanInput = {
+  carton: { length: 40, width: 40, height: 40, unit: "cm" },
+  weightPerCarton: 1,
+  body: { length: 12, width: 2.4, height: 2.4 },
+  payloadKg: 30_000,
+  allowRotation: false,
+};
+check("cartons that divide the body exactly are not lost", planLoad(exactBody).fitByVolume, 1080);
+check("the tolerance never invents room", planLoad({ ...exactBody, body: { length: 12, width: 2.39, height: 2.4 } }).fitByVolume, 30 * 5 * 6);
+check("weight limit survives the same rounding", planLoad({ ...exactBody, weightPerCarton: 0.1, payloadKg: 0.3 }).fitByWeight, 3);
+// A carton that fits but outweighs the payload limit is a weight problem, and
+// telling someone to check its dimensions sends them the wrong way.
+check("one over-heavy carton is named as such", planLoad({ ...exactBody, weightPerCarton: 150, payloadKg: 100 }).limitedBy, "too-heavy");
+check("a carton that does not fit stays a size problem", planLoad({ ...exactBody, carton: { length: 3, width: 3, height: 3, unit: "m" } }).limitedBy, "none");
+check("an empty weight field is not a zero weight limit", planLoad({ ...exactBody, weightPerCarton: 0 }).fitByWeight, null);
+
 console.log("\nvehicle master");
 
 check("61 archetypes loaded", VEHICLE_ARCHETYPES.length, 61);
@@ -213,6 +232,24 @@ check("overload advice points at JBI, not a verdict", heavyLoad.some((c) => c.de
 const absurd = checkCompliance({ vehicle: cdd, roadClass: classI, loadedWeightKg: 1000, payloadLimitKg: 5500, bodyWidthM: 5 });
 check("impossible body width is caught", absurd.some((c) => c.level === "langgar"), true);
 
+// A body exactly as wide inside as the road allows is wider than that outside.
+const flush = checkCompliance({ vehicle: cdd, roadClass: classIII, loadedWeightKg: 4000, payloadLimitKg: 5500, bodyWidthM: 2.1 });
+check("an interior flush with the road limit is flagged", flush.some((c) => c.level === "langgar" && c.title.includes("lebar")), true);
+
+// The axle check is about vehicle plus cargo. Dump 8x4: 41 t rating less 32 t
+// payload is a 9 t empty truck, so a full load makes 41 t against the 32 t that
+// four axles allow on class II. Cargo alone would have passed.
+const dump = VEHICLE_ARCHETYPES.find((v) => v.id === "CV028")!;
+check("empty weight comes from rating less payload", estimatedTareKg(dump), 9_000);
+check("a container's gross weight is not read as a vehicle rating", estimatedTareKg(VEHICLE_ARCHETYPES.find((v) => v.id === "CV036")!), null);
+const axleCheck = checkCompliance({ vehicle: dump, roadClass: ROAD_CLASSES[1], loadedWeightKg: 32_000, payloadLimitKg: 32_000, bodyWidthM: 2.45 });
+check("the axle check counts the empty truck", axleCheck.find((c) => c.title.includes("sumbu"))!.level, "periksa");
+
+// Special class roads carry no numbers, so none may be printed or computed.
+const special = checkCompliance({ vehicle: cdd, roadClass: ROAD_CLASSES[3], loadedWeightKg: 4000, payloadLimitKg: 5500, bodyWidthM: 2.0 });
+check("special class never prints null or a zero limit", special.some((c) => /null|sekitar 0 kg/.test(c.title + c.detail)), false);
+check("special class points at the permit", special.some((c) => c.detail.includes("izin")), true);
+
 console.log("\nfree time");
 
 check("inclusive day count", daysBetween("2026-03-01", "2026-03-01"), 1);
@@ -260,6 +297,18 @@ check("slabs: multiplied per container", calculateFreeTime({ ...slabbedInput, co
 const shuffled = calculateFreeTime({ ...slabbedInput, slabs: [...DEFAULT_SLABS].reverse() });
 check("slabs: order of the input rows does not matter", shuffled.total, slabbed.total);
 
+
+// A band added after the open-ended one cuts it short. 10 chargeable days with
+// a new band from day 9: 3 x 300k + 4 x 600k + 1 x 1.2m + 2 x 2m.
+const overlapping = calculateFreeTime({ ...slabbedInput, slabs: [...DEFAULT_SLABS, { fromDay: 9, toDay: null, ratePerDay: 2_000_000 }] });
+check("slabs: overlapping bands never charge a day twice", overlapping.total, 900_000 + 2_400_000 + 1_200_000 + 4_000_000);
+check("slabs: days charged equal days chargeable", overlapping.breakdown.reduce((n, c) => n + c.days, 0), 10);
+check("slabs: full coverage reports no gap", overlapping.uncoveredDays, 0);
+
+// A table that stops at day 7 leaves three days unpriced, and says so.
+check("slabs: unpriced days are reported", calculateFreeTime({ ...slabbedInput, slabs: DEFAULT_SLABS.slice(0, 2) }).uncoveredDays, 3);
+check("an end date before the start is flagged", calculateFreeTime({ ...countedInput, endDate: "2026-02-20" }).endBeforeStart, true);
+check("a same-day pickup is not", calculateFreeTime({ ...countedInput, endDate: "2026-03-01" }).endBeforeStart, false);
 
 console.log("\nfleet cost");
 
@@ -363,6 +412,14 @@ check("an unknown class falls back to a working profile", fleetProfileForClass("
 const asLight = calculateFleetCost({ ...FLEET_COST_DEFAULTS, ...light, ...lightMaint, ...distancesForPattern("pp-kosong", 500) });
 const asTractor = calculateFleetCost({ ...FLEET_COST_DEFAULTS, ...tractor, ...tractorMaint, ...distancesForPattern("pp-kosong", 500) });
 check("class choice moves cost per loaded km substantially", asTractor.costPerLoadedKm > asLight.costPerLoadedKm * 1.5, true);
+
+// Interest, insurance and tax follow the price too: a 200m pickup must not
+// inherit the 120m a year that belongs to a 1.5bn tractor unit.
+const tractorOwnership = ownershipCostsForPrice(1_500_000_000);
+check("ownership costs reproduce the source sample: interest", tractorOwnership.financingPerYear, FLEET_COST_DEFAULTS.financingPerYear);
+check("ownership costs reproduce the source sample: insurance", tractorOwnership.insurancePerYear, FLEET_COST_DEFAULTS.insurancePerYear);
+check("ownership costs reproduce the source sample: tax", tractorOwnership.taxPermitsPerYear, FLEET_COST_DEFAULTS.taxPermitsPerYear);
+check("a pickup's interest scales down with its price", ownershipCostsForPrice(200_000_000).financingPerYear, 16_000_000);
 
 console.log("\nmaintenance as a share of price");
 

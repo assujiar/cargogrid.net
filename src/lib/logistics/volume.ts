@@ -14,7 +14,8 @@
  * same formula. 1 CBM is 1,000,000 cm3, so dividing by 6000 is multiplying by
  * 166.67 kg/CBM. Collapsing both into one factor means the calculator has one
  * code path, and, more useful to the reader, it makes the modes directly
- * comparable: sea charges volume six times more leniently than air does.
+ * comparable: the same carton carries six times the volumetric weight by sea LCL
+ * that it does by air.
  */
 
 export type LengthUnit = "cm" | "m" | "mm" | "in";

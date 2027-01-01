@@ -6,7 +6,18 @@ import { checkCompliance, planLoad, type ComplianceLevel } from "../../lib/logis
 import { formatNumber, type LengthUnit } from "../../lib/logistics/volume";
 import { classLabel, loadableArchetypes, VEHICLE_CLASS_ORDER } from "../../content/reference/vehicles";
 import { ROAD_CLASSES } from "../../content/reference/regulations";
-import { NumberField, ResultCard, ResultGrid, SelectField, ToggleField, ToolPanel } from "./controls";
+import {
+  CalcSteps,
+  NumberField,
+  ResultCard,
+  ResultGrid,
+  ResultNotices,
+  SelectField,
+  ToggleField,
+  ToolPanel,
+  type CalcStep,
+} from "./controls";
+import ToolGate from "./ToolGate";
 import { useLanguage } from "../shared/LanguageProvider";
 
 const TIPS = {
@@ -149,6 +160,10 @@ export default function TruckLoadCalculator() {
             title: "The carton doesn't fit",
             body: "With the orientation currently allowed, not even one carton fits in the body. Check the units used, then try allowing the carton to be laid down.",
           },
+          "too-heavy": {
+            title: "One carton is already over the weight limit",
+            body: "The carton fits in the body, but a single one weighs more than the payload limit. Check the weight per carton and the payload limit, or pick a bigger vehicle class.",
+          },
         }
       : {
           volume: {
@@ -167,8 +182,62 @@ export default function TruckLoadCalculator() {
             title: "Kardus tidak muat",
             body: "Dengan arah yang diizinkan sekarang, satu kardus pun tidak masuk ke dalam bak. Periksa satuan yang dipakai, lalu coba izinkan kardus direbahkan.",
           },
+          "too-heavy": {
+            title: "Satu kardus saja sudah melewati batas berat",
+            body: "Kardusnya masuk ke bak, tetapi berat satu kardus melebihi batas berat muatan. Periksa berat per kardus dan batas berat muatannya, atau pilih kelas armada yang lebih besar.",
+          },
         }
   )[plan.limitedBy];
+
+  const blocked = plan.limitedBy === "none" || plan.limitedBy === "too-heavy";
+  const num = (value: number, digits = 2) => formatNumber(value, digits, isEn);
+  const cartons = isEn ? "cartons" : "kardus";
+
+  const limitLabel = {
+    volume: isEn ? "Space" : "Ruang",
+    weight: isEn ? "Weight" : "Berat",
+    both: isEn ? "Space and weight" : "Ruang dan berat",
+    none: isEn ? "Carton size" : "Ukuran kardus",
+    "too-heavy": isEn ? "Carton weight" : "Berat kardus",
+  }[plan.limitedBy];
+
+  const steps: CalcStep[] = [
+    {
+      label: isEn ? "Space limit, best of the allowed orientations" : "Batas ruang, dari arah kardus terbaik yang diizinkan",
+      formula: isEn
+        ? `${num(plan.perLayer, 0)} per layer × ${num(plan.layers, 0)} layers`
+        : `${num(plan.perLayer, 0)} per lapis × ${num(plan.layers, 0)} lapis`,
+      result: `${num(plan.fitByVolume, 0)} ${cartons}`,
+    },
+    {
+      label: isEn ? "Weight limit, rounded down" : "Batas berat, dibulatkan ke bawah",
+      formula: `${num(payloadKg)} kg / ${num(weightPerCarton)} kg`,
+      result: plan.fitByWeight === null ? (isEn ? "no weight entered" : "berat belum diisi") : `${num(plan.fitByWeight, 0)} ${cartons}`,
+    },
+    {
+      label: isEn ? "Fits per unit, the smaller limit" : "Muat per unit, batas yang lebih kecil",
+      formula:
+        plan.fitByWeight === null
+          ? isEn
+            ? "Space limit only"
+            : "Batas ruang saja"
+          : isEn
+            ? `Smaller of ${num(plan.fitByVolume, 0)} and ${num(plan.fitByWeight, 0)}`
+            : `Terkecil antara ${num(plan.fitByVolume, 0)} dan ${num(plan.fitByWeight, 0)}`,
+      result: `${num(plan.maxCartons, 0)} ${cartons}`,
+    },
+    ...(plan.trucksNeeded
+      ? [
+          {
+            label: isEn ? "Units needed, rounded up" : "Unit dibutuhkan, dibulatkan ke atas",
+            formula: `${num(desiredQuantity, 0)} / ${num(plan.maxCartons, 0)} ${cartons}`,
+            result: isEn
+              ? `${num(plan.trucksNeeded, 0)} units, ${num(plan.remainderCartons ?? 0, 0)} cartons in the last one`
+              : `${num(plan.trucksNeeded, 0)} unit, ${num(plan.remainderCartons ?? 0, 0)} kardus di unit terakhir`,
+          },
+        ]
+      : []),
+  ];
 
   return (
     <ToolPanel>
@@ -213,7 +282,11 @@ export default function TruckLoadCalculator() {
           >
             {ROAD_CLASSES.map((r) => (
               <option key={r.code} value={r.code}>
-                {isEn
+                {r.mstTon === null
+                  ? isEn
+                    ? `${r.codeEn}: limits set per permit`
+                    : `${r.code}: batas ditetapkan per izin`
+                  : isEn
                   ? `${r.codeEn}: max width ${r.maxWidthM} m, max length ${r.maxLengthM} m, MST ${r.mstTon} t`
                   : `${r.code}: lebar maks ${r.maxWidthM} m, panjang maks ${r.maxLengthM} m, MST ${r.mstTon} ton`}
               </option>
@@ -276,78 +349,76 @@ export default function TruckLoadCalculator() {
       <ResultGrid>
         <ResultCard
           label={isEn ? "Fits per unit" : "Muat per unit"}
-          value={`${formatNumber(plan.maxCartons, 0, isEn)} ${isEn ? "cartons" : "kardus"}`}
-          hint={isEn ? `${plan.perLayer} per layer × ${plan.layers} layers` : `${plan.perLayer} per lapis × ${plan.layers} lapis`}
+          value={`${num(plan.maxCartons, 0)} ${cartons}`}
           emphasis
-        />
-        <ResultCard
-          label={isEn ? "Space limit" : "Batas ruang"}
-          value={`${formatNumber(plan.fitByVolume, 0, isEn)} ${isEn ? "cartons" : "kardus"}`}
-          hint={isEn ? `Body ${formatNumber(plan.bodyCbm, 1, isEn)} m³` : `Bak ${formatNumber(plan.bodyCbm, 1, isEn)} m³`}
-        />
-        <ResultCard
-          label={isEn ? "Weight limit" : "Batas berat"}
-          value={`${formatNumber(plan.fitByWeight, 0, isEn)} ${isEn ? "cartons" : "kardus"}`}
-          hint={isEn ? `At the limit of ${formatNumber(payloadKg, undefined, isEn)} kg` : `Pada batas ${formatNumber(payloadKg, undefined, isEn)} kg`}
+          tone={blocked ? "warning" : "neutral"}
         />
         <ResultCard
           label={isEn ? "Units needed" : "Unit dibutuhkan"}
-          value={plan.trucksNeeded ? `${formatNumber(plan.trucksNeeded, 0, isEn)} ${isEn ? "units" : "unit"}` : isEn ? "Not filled in" : "Belum diisi"}
-          hint={
-            plan.remainderCartons
-              ? isEn
-                ? `${plan.remainderCartons} cartons in the last unit`
-                : `${plan.remainderCartons} kardus di unit terakhir`
-              : isEn
-                ? "Enter shipment quantity"
-                : "Isi jumlah kiriman"
+          value={
+            plan.trucksNeeded
+              ? `${num(plan.trucksNeeded, 0)} ${isEn ? "units" : "unit"}`
+              : blocked
+                ? isEn
+                  ? "Doesn't fit"
+                  : "Tidak muat"
+                : isEn
+                  ? "Not filled in"
+                  : "Belum diisi"
           }
           emphasis
+          tone={blocked ? "warning" : "neutral"}
         />
+        <ResultCard label={isEn ? "Limited by" : "Dibatasi oleh"} value={limitLabel} />
       </ResultGrid>
+      <ResultNotices items={[blocked && limitCopy.title, ...compliance.filter((c) => c.level !== "ok").map((c) => c.title)]} />
 
-      <div
-        className={`mt-5 flex items-start gap-4 rounded-2xl p-5 ${
-          plan.limitedBy === "none" ? "nm-emboss bg-white/60 ring-2 ring-brand-orange/35" : "nm-deboss"
-        }`}
-      >
-        {plan.limitedBy === "none" ? (
-          <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0 text-brand-orange" aria-hidden="true" />
-        ) : (
-          <Truck className="mt-0.5 h-4 w-4 flex-shrink-0 text-brand-teal" aria-hidden="true" />
-        )}
-        <div>
-          <p className="font-display text-sm font-bold text-slate-900">{limitCopy.title}</p>
-          <p className="mt-1.5 text-[13px] leading-[1.7] text-slate-600">{limitCopy.body}</p>
-          {plan.limitedBy !== "none" && (
-            <p className="mt-3 font-mono text-[11px] font-bold text-slate-500">
-              {isEn ? "Space utilisation" : "Pemakaian ruang"} {formatNumber(plan.volumeUtilisation * 100, 0, isEn)}% ·{" "}
-              {isEn ? "weight utilisation" : "pemakaian berat"} {formatNumber(plan.weightUtilisation * 100, 0, isEn)}%
-            </p>
+      <ToolGate toolSlug="kalkulator-muatan-truk">
+        <CalcSteps steps={steps} />
+
+        <div
+          className={`mt-5 flex items-start gap-4 rounded-2xl p-5 ${
+            blocked ? "nm-emboss bg-white/60 ring-2 ring-brand-orange/35" : "nm-deboss"
+          }`}
+        >
+          {blocked ? (
+            <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0 text-brand-orange" aria-hidden="true" />
+          ) : (
+            <Truck className="mt-0.5 h-4 w-4 flex-shrink-0 text-brand-teal" aria-hidden="true" />
           )}
+          <div>
+            <p className="font-display text-sm font-bold text-slate-900">{limitCopy.title}</p>
+            <p className="mt-1.5 text-[13px] leading-[1.7] text-slate-600">{limitCopy.body}</p>
+            {!blocked && (
+              <p className="mt-3 font-mono text-[11px] font-bold text-slate-500">
+                {isEn ? "Space utilisation" : "Pemakaian ruang"} {formatNumber(plan.volumeUtilisation * 100, 0, isEn)}% ·{" "}
+                {isEn ? "weight utilisation" : "pemakaian berat"} {formatNumber(plan.weightUtilisation * 100, 0, isEn)}%
+              </p>
+            )}
+          </div>
         </div>
-      </div>
 
-      {/* Compliance sits below the load plan, not beside it: the arithmetic
-          answers "how many fit", and this answers "may it travel", a second
-          question that only becomes relevant once there is a plan to check. */}
-      <section aria-labelledby="kepatuhan-panel" className="mt-8">
-        <h3 id="kepatuhan-panel" className="mb-4 flex items-center gap-3 font-mono text-[10px] font-black uppercase tracking-[0.14em] text-slate-500">
-          {isEn ? "What to check before departure" : "Yang perlu diperiksa sebelum berangkat"}
-          <span aria-hidden="true" className="h-px flex-1 bg-slate-300/60" />
-        </h3>
-        <div className="flex flex-col gap-3">
-          {compliance.map((item) => (
-            <div key={item.title} className={`flex items-start gap-4 rounded-2xl p-5 ${LEVEL_STYLE[item.level].wrap}`}>
-              {LEVEL_STYLE[item.level].icon}
-              <div>
-                <p className="font-display text-sm font-bold text-slate-900">{item.title}</p>
-                <p className="mt-1.5 text-[13px] leading-[1.7] text-slate-600">{item.detail}</p>
+        {/* Compliance sits below the load plan, not beside it: the arithmetic
+            answers "how many fit", and this answers "may it travel", a second
+            question that only becomes relevant once there is a plan to check. */}
+        <section aria-labelledby="kepatuhan-panel" className="mt-8">
+          <h3 id="kepatuhan-panel" className="mb-4 flex items-center gap-3 font-mono text-[10px] font-black uppercase tracking-[0.14em] text-slate-500">
+            {isEn ? "What to check before departure" : "Yang perlu diperiksa sebelum berangkat"}
+            <span aria-hidden="true" className="h-px flex-1 bg-slate-300/60" />
+          </h3>
+          <div className="flex flex-col gap-3">
+            {compliance.map((item) => (
+              <div key={item.title} className={`flex items-start gap-4 rounded-2xl p-5 ${LEVEL_STYLE[item.level].wrap}`}>
+                {LEVEL_STYLE[item.level].icon}
+                <div>
+                  <p className="font-display text-sm font-bold text-slate-900">{item.title}</p>
+                  <p className="mt-1.5 text-[13px] leading-[1.7] text-slate-600">{item.detail}</p>
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
-      </section>
+            ))}
+          </div>
+        </section>
+      </ToolGate>
     </ToolPanel>
   );
 }

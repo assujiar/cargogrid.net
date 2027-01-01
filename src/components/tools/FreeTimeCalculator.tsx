@@ -12,7 +12,18 @@ import {
   type TariffSlab,
 } from "../../lib/logistics/freeTime";
 import { formatNumber } from "../../lib/logistics/volume";
-import { DateField, NumberField, ResultCard, ResultGrid, ToggleField, ToolPanel } from "./controls";
+import {
+  CalcSteps,
+  DateField,
+  NumberField,
+  ResultCard,
+  ResultGrid,
+  ResultNotices,
+  ToggleField,
+  ToolPanel,
+  type CalcStep,
+} from "./controls";
+import ToolGate from "./ToolGate";
 import { useLanguage } from "../shared/LanguageProvider";
 
 const TIPS = {
@@ -88,6 +99,49 @@ export default function FreeTimeCalculator() {
     setSlabs((current) => current.map((row) => (row.id === id ? { ...row, ...patch } : row)));
   }
 
+  const num = (value: number, digits = 0) => formatNumber(value, digits, isEn);
+  const days = (n: number) => `${num(n)} ${isEn ? (n === 1 ? "day" : "days") : "hari"}`;
+  const shortDate = (date: string) => formatLongDate(date, isEn);
+
+  const steps: CalcStep[] = result
+    ? [
+        {
+          label: isEn ? "Last free day" : "Hari bebas terakhir",
+          formula: isEn
+            ? `${shortDate(startDate)} + ${days(freeTimeDays)} free time, discharge day ${countStartDay ? "counted as day one" : "not counted"}`
+            : `${shortDate(startDate)} + free time ${days(freeTimeDays)}, hari bongkar ${countStartDay ? "ikut dihitung" : "tidak dihitung"}`,
+          result: shortDate(result.lastFreeDay),
+        },
+        {
+          label: isEn ? "Chargeable days" : "Hari tertagih",
+          formula: result.withinFreeTime
+            ? isEn
+              ? `${shortDate(endDate)} is still within free time`
+              : `${shortDate(endDate)} masih di dalam free time`
+            : isEn
+              ? `${shortDate(result.firstChargeableDay)} through ${shortDate(endDate)}, both included`
+              : `${shortDate(result.firstChargeableDay)} sampai ${shortDate(endDate)}, keduanya ikut dihitung`,
+          result: days(result.chargeableDays),
+        },
+        ...(result.withinFreeTime
+          ? []
+          : [
+              {
+                label: isEn ? "Cost per container" : "Biaya per kontainer",
+                formula:
+                  result.breakdown.map((c) => `${days(c.days)} × ${formatIDR(c.slab.ratePerDay, isEn)}`).join(" + ") ||
+                  (isEn ? "No slab applies" : "Tidak ada jenjang yang berlaku"),
+                result: formatIDR(result.totalPerContainer, isEn),
+              },
+              {
+                label: isEn ? "Total cost" : "Total biaya",
+                formula: `${formatIDR(result.totalPerContainer, isEn)} × ${num(Math.max(1, Math.floor(containers)))} ${isEn ? "containers" : "kontainer"}`,
+                result: formatIDR(result.total, isEn),
+              },
+            ]),
+      ]
+    : [];
+
   return (
     <ToolPanel>
       <div className="grid gap-6 lg:grid-cols-2">
@@ -157,9 +211,16 @@ export default function FreeTimeCalculator() {
               type="button"
               onClick={() =>
                 setSlabs((current) => {
-                  const last = current[current.length - 1];
-                  const from = last ? (last.toDay ?? last.fromDay) + 1 : 1;
-                  return [...current, { id: nextId++, fromDay: from, toDay: null, ratePerDay: 0 }];
+                  // The new band starts after the latest one, and an
+                  // open-ended band is closed to make room for it. It opens at
+                  // the previous rate, not zero, so the total cannot quietly
+                  // drop while the visitor is still typing the new one.
+                  const last = current.reduce((a, b) => (b.fromDay > a.fromDay ? b : a));
+                  const from = (last.toDay ?? last.fromDay + 6) + 1;
+                  return [
+                    ...current.map((row) => (row.id === last.id ? { ...row, toDay: from - 1 } : row)),
+                    { id: nextId++, fromDay: from, toDay: null, ratePerDay: last.ratePerDay },
+                  ];
                 })
               }
               className="inline-flex min-h-[2.25rem] items-center gap-1.5 rounded-lg px-3 py-2 font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-slate-500 transition-colors hover:text-brand-teal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-teal"
@@ -232,100 +293,99 @@ export default function FreeTimeCalculator() {
         </div>
       </div>
 
-      {result && (
+      {result?.endBeforeStart && (
+        <ResultNotices
+          items={[
+            isEn
+              ? "The pickup or return date is before the discharge date. Correct it to see the result."
+              : "Tanggal pengambilan atau pengembalian lebih awal dari tanggal bongkar. Betulkan dulu supaya hasilnya muncul.",
+          ]}
+        />
+      )}
+
+      {result && !result.endBeforeStart && (
         <>
           <ResultGrid>
-            <ResultCard
-              label={isEn ? "Last free day" : "Hari bebas terakhir"}
-              value={formatLongDate(result.lastFreeDay, isEn)}
-              hint={isEn ? "The last date free of charges" : "Tanggal terakhir tanpa denda"}
-            />
-            <ResultCard
-              label={isEn ? "Charges start" : "Denda mulai berjalan"}
-              value={formatLongDate(result.firstChargeableDay, isEn)}
-              hint={isEn ? "First chargeable day" : "Hari tertagih pertama"}
-            />
+            <ResultCard label={isEn ? "Last free day" : "Hari bebas terakhir"} value={shortDate(result.lastFreeDay)} />
             <ResultCard
               label={result.withinFreeTime ? (isEn ? "Time remaining" : "Sisa waktu") : isEn ? "Chargeable days" : "Hari tertagih"}
-              value={
-                result.withinFreeTime
-                  ? `${formatNumber(result.daysRemaining, 0, isEn)} ${isEn ? "days" : "hari"}`
-                  : `${formatNumber(result.chargeableDays, 0, isEn)} ${isEn ? "days" : "hari"}`
-              }
-              hint={result.withinFreeTime ? (isEn ? "Still within free time" : "Masih dalam free time") : isEn ? "Past free time" : "Melewati free time"}
+              value={days(result.withinFreeTime ? result.daysRemaining : result.chargeableDays)}
             />
             <ResultCard
               label={isEn ? "Estimated cost" : "Estimasi biaya"}
               value={formatIDR(result.total, isEn)}
-              hint={
-                containers > 1
-                  ? isEn
-                    ? `${formatIDR(result.totalPerContainer, isEn)} per container`
-                    : `${formatIDR(result.totalPerContainer)} per kontainer`
-                  : isEn
-                    ? "Per the tariff alongside"
-                    : "Menurut tarif di samping"
-              }
               emphasis
               tone={result.withinFreeTime ? "neutral" : "warning"}
             />
           </ResultGrid>
+          <ResultNotices
+            items={[
+              result.uncoveredDays > 0 &&
+                (isEn
+                  ? `${days(result.uncoveredDays)} not covered by any slab, so the cost above is too low. Complete the tariff table.`
+                  : `${days(result.uncoveredDays)} tidak masuk jenjang mana pun, jadi biaya di atas masih kurang. Lengkapi tabel tarifnya.`),
+            ]}
+          />
 
-          <div className="nm-deboss mt-5 rounded-2xl p-5">
-            {result.withinFreeTime ? (
-              <div className="flex items-start gap-4">
-                <ShieldCheck className="mt-0.5 h-4 w-4 flex-shrink-0 text-brand-teal" aria-hidden="true" />
-                <div>
-                  <p className="font-display text-sm font-bold text-slate-900">{isEn ? "Still within free time" : "Masih di dalam free time"}</p>
-                  <p className="mt-1.5 text-[13px] leading-[1.7] text-slate-600">
-                    {isEn ? (
-                      <>
-                        {formatNumber(result.daysRemaining, 0, isEn)} calendar days remain until {formatLongDate(result.lastFreeDay, true)}. Remember that
-                        weekends and national holidays are counted too.
-                      </>
-                    ) : (
-                      <>
-                        Tersisa {formatNumber(result.daysRemaining, 0, isEn)} hari kalender sampai {formatLongDate(result.lastFreeDay)}. Ingat bahwa akhir
-                        pekan dan libur nasional ikut terhitung.
-                      </>
-                    )}
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-start gap-4">
-                <CalendarClock className="mt-0.5 h-4 w-4 flex-shrink-0 text-brand-orange" aria-hidden="true" />
-                <div className="w-full">
-                  <p className="font-display text-sm font-bold text-slate-900">{isEn ? "Breakdown by slab" : "Rincian per jenjang"}</p>
-                  <div className="mt-3 overflow-x-auto">
-                  <table className="w-full min-w-[20rem] text-left text-[12px]">
-                    <thead>
-                      <tr className="font-mono text-[9px] font-black uppercase tracking-[0.12em] text-slate-500">
-                        <th scope="col" className="pb-2 pr-4 font-black">{isEn ? "Slab" : "Jenjang"}</th>
-                        <th scope="col" className="pb-2 pr-4 font-black">{isEn ? "Days" : "Hari"}</th>
-                        <th scope="col" className="pb-2 pr-4 font-black">{isEn ? "Rate/day" : "Tarif/hari"}</th>
-                        <th scope="col" className="pb-2 font-black">{isEn ? "Subtotal" : "Subtotal"}</th>
-                      </tr>
-                    </thead>
-                    <tbody className="text-slate-700">
-                      {result.breakdown.map((charge, i) => (
-                        <tr key={i} className="border-t border-slate-300/40">
-                          <td className="py-2 pr-4 font-semibold">
-                            {isEn ? "Day" : "Hari"} {charge.slab.fromDay}
-                            {charge.slab.toDay === null ? (isEn ? " and up" : " ke atas") : `-${charge.slab.toDay}`}
-                          </td>
-                          <td className="py-2 pr-4">{charge.days}</td>
-                          <td className="py-2 pr-4">{formatIDR(charge.slab.ratePerDay, isEn)}</td>
-                          <td className="py-2 font-bold text-slate-900">{formatIDR(charge.amount, isEn)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                    </table>
+          <ToolGate toolSlug="kalkulator-demurrage">
+            <CalcSteps steps={steps} />
+
+            <div className="nm-deboss mt-5 rounded-2xl p-5">
+              {result.withinFreeTime ? (
+                <div className="flex items-start gap-4">
+                  <ShieldCheck className="mt-0.5 h-4 w-4 flex-shrink-0 text-brand-teal" aria-hidden="true" />
+                  <div>
+                    <p className="font-display text-sm font-bold text-slate-900">{isEn ? "Still within free time" : "Masih di dalam free time"}</p>
+                    <p className="mt-1.5 text-[13px] leading-[1.7] text-slate-600">
+                      {isEn ? (
+                        <>
+                          {formatNumber(result.daysRemaining, 0, isEn)} calendar days remain until {formatLongDate(result.lastFreeDay, true)}. Remember that
+                          weekends and national holidays are counted too.
+                        </>
+                      ) : (
+                        <>
+                          Tersisa {formatNumber(result.daysRemaining, 0, isEn)} hari kalender sampai {formatLongDate(result.lastFreeDay)}. Ingat bahwa akhir
+                          pekan dan libur nasional ikut terhitung.
+                        </>
+                      )}
+                    </p>
                   </div>
                 </div>
-              </div>
-            )}
-          </div>
+              ) : (
+                <div className="flex items-start gap-4">
+                  <CalendarClock className="mt-0.5 h-4 w-4 flex-shrink-0 text-brand-orange" aria-hidden="true" />
+                  <div className="w-full">
+                    <p className="font-display text-sm font-bold text-slate-900">{isEn ? "Breakdown by slab" : "Rincian per jenjang"}</p>
+                    <div className="mt-3 overflow-x-auto">
+                    <table className="w-full min-w-[20rem] text-left text-[12px]">
+                      <thead>
+                        <tr className="font-mono text-[9px] font-black uppercase tracking-[0.12em] text-slate-500">
+                          <th scope="col" className="pb-2 pr-4 font-black">{isEn ? "Slab" : "Jenjang"}</th>
+                          <th scope="col" className="pb-2 pr-4 font-black">{isEn ? "Days" : "Hari"}</th>
+                          <th scope="col" className="pb-2 pr-4 font-black">{isEn ? "Rate/day" : "Tarif/hari"}</th>
+                          <th scope="col" className="pb-2 font-black">{isEn ? "Subtotal" : "Subtotal"}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="text-slate-700">
+                        {result.breakdown.map((charge, i) => (
+                          <tr key={i} className="border-t border-slate-300/40">
+                            <td className="py-2 pr-4 font-semibold">
+                              {isEn ? "Day" : "Hari"} {Math.max(1, charge.slab.fromDay)}
+                              {charge.effectiveToDay === null ? (isEn ? " and up" : " ke atas") : `-${charge.effectiveToDay}`}
+                            </td>
+                            <td className="py-2 pr-4">{charge.days}</td>
+                            <td className="py-2 pr-4">{formatIDR(charge.slab.ratePerDay, isEn)}</td>
+                            <td className="py-2 font-bold text-slate-900">{formatIDR(charge.amount, isEn)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </ToolGate>
         </>
       )}
     </ToolPanel>

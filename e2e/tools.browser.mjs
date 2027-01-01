@@ -28,6 +28,7 @@ const BASE = process.env.BASE_URL || "http://localhost:3399";
 const CHROMIUM_PATHS = [
   "/opt/pw-browsers/chromium-1194/chrome-linux/chrome",
   "/opt/pw-browsers/chromium/chrome-linux/chrome",
+  "/opt/pw-browsers/chromium",
 ];
 const executablePath = CHROMIUM_PATHS.find((candidate) => existsSync(candidate));
 
@@ -68,63 +69,87 @@ page.on("console", (msg) => {
 });
 
 /**
- * Fills the contact gate that now stands in front of the calculators.
+ * Opens the detailed explanation, filling the contact form on the way.
  *
- * Unlocking is remembered per browser, so this runs once and every later
- * calculator opens straight away -- which is itself the behaviour worth
- * checking, and is asserted below.
+ * Unlocking is remembered per browser, so this fills the form once and every
+ * later calculator shows its details straight away -- which is itself the
+ * behaviour worth checking, and is asserted below.
  */
+const DETAIL_BUTTON = { name: "Lihat detail perhitungan" };
 async function unlock(target) {
-  const gate = target.getByRole("button", { name: "Buka kalkulator" });
-  if ((await gate.count()) === 0) return false;
+  const opener = target.getByRole("button", DETAIL_BUTTON);
+  if ((await opener.count()) === 0) return false;
+  await opener.click();
   await target.getByLabel("Nama lengkap").fill("Budi Santoso");
   await target.getByLabel("Nama perusahaan").fill("PT Logistik Nusantara");
   await target.getByLabel("Email kerja").fill("budi@logistiknusantara.co.id");
   await target.getByLabel("Nomor HP").fill("0812 3456 7890");
-  await gate.click();
+  await target.getByRole("button", { name: "Buka penjelasan" }).click();
   await target.waitForTimeout(900);
   return true;
 }
 
-console.log("\ncontact gate");
+console.log("\nshort result first, contact details only for the explanation");
+
+const CALCULATORS = ["kalkulator-cbm", "kalkulator-muatan-truk", "kalkulator-demurrage", "biaya-operasional-truk"];
+for (const slug of CALCULATORS) {
+  await page.goto(`${BASE}/alat/${slug}`, { waitUntil: "networkidle" });
+  await page.waitForTimeout(300);
+  const body = await page.locator("body").textContent();
+  check(`${slug}: short result needs no form`, /\d/.test(await page.getByTestId("hasil-singkat").textContent()));
+  check(`${slug}: no contact field until asked`, (await page.getByLabel("Nama lengkap").count()) === 0);
+  check(`${slug}: the working stays closed`, !body.includes("Cara menghitungnya"));
+  check(`${slug}: the details button is offered`, await page.getByRole("button", DETAIL_BUTTON).isVisible());
+}
 
 await page.goto(`${BASE}/alat/kalkulator-cbm`, { waitUntil: "networkidle" });
-check("a calculator starts behind the gate", (await page.getByRole("button", { name: "Buka kalkulator" }).count()) === 1);
-// The explanation must stay readable without filling anything in: it is what
-// the page ranks for, and gating it would trade the traffic for the lead.
+// The short result has to be live, not a teaser: 20 cartons are 4 CBM.
+await page.getByLabel("Jumlah koli", { exact: true }).fill("20");
+await page.waitForTimeout(150);
+check("the short result follows the inputs while locked", (await page.getByTestId("hasil-singkat").textContent()).includes("4 CBM"));
+// The prose must stay readable without filling anything in: it is what the page
+// ranks for, and gating it would trade the traffic for the lead.
 check("the prose stays visible while locked", (await page.locator("body").textContent()).includes("Chargeable weight: yang lebih besar"));
 check("the FAQ stays visible while locked", (await page.locator("body").textContent()).includes("1 CBM berapa kg"));
 
 // An incomplete form must not unlock, and must say which field is wrong.
+await page.getByRole("button", DETAIL_BUTTON).click();
+check("opening the form moves focus into it", await page.getByLabel("Nama lengkap").evaluate((el) => el === document.activeElement));
 await page.getByLabel("Nama lengkap").fill("Budi");
 await page.getByLabel("Email kerja").fill("bukan-email");
-await page.getByRole("button", { name: "Buka kalkulator" }).click();
+await page.getByRole("button", { name: "Buka penjelasan" }).click();
 await page.waitForTimeout(300);
-check("an invalid submission is refused", (await page.getByRole("button", { name: "Buka kalkulator" }).count()) === 1);
+check("an invalid submission is refused", !(await page.locator("body").textContent()).includes("Cara menghitungnya"));
 const emailError = await page
   .locator("[role=alert]")
   .filter({ hasText: /email/i })
   .count();
 check("the bad email is reported", emailError > 0);
 
-check("valid details unlock the tool", await unlock(page));
-check("the instrument appears after unlocking", (await page.getByLabel("Moda pengiriman", { exact: true }).count()) === 1);
+await page.getByLabel("Nama lengkap").fill("Budi Santoso");
+await page.getByLabel("Nama perusahaan").fill("PT Logistik Nusantara");
+await page.getByLabel("Email kerja").fill("budi@logistiknusantara.co.id");
+await page.getByLabel("Nomor HP").fill("0812 3456 7890");
+const leadRequest = page.waitForRequest((r) => r.url().endsWith("/api/tool-access"));
+await page.getByRole("button", { name: "Buka penjelasan" }).click();
+check("the lead is sent with the tool it came from", (await leadRequest).postDataJSON().toolSlug === "kalkulator-cbm");
+await page.waitForTimeout(900);
+check("valid details open the working", (await page.locator("body").textContent()).includes("Cara menghitungnya"));
+check("the visitor's own figures survive the form", (await page.getByTestId("hasil-singkat").textContent()).includes("4 CBM"));
 
 // A second calculator must not ask again.
 await page.goto(`${BASE}/alat/kalkulator-demurrage`, { waitUntil: "networkidle" });
 await page.waitForTimeout(400);
-await unlock(page);
-check("a second calculator opens without asking again", (await page.getByRole("button", { name: "Buka kalkulator" }).count()) === 0);
+check("a second calculator opens its details without asking", (await page.locator("body").textContent()).includes("Cara menghitungnya"));
 // Once unlocked the gate leaves nothing behind: no banner reciting the
 // visitor's own name back at them, no edit affordance for data they will never
-// revisit. Anything left over is furniture between them and the calculator.
-const unlockedBody = await page.locator("body").textContent();
-check("the gate leaves no residue after unlocking", !unlockedBody.includes("Terbuka untuk") && !unlockedBody.includes("Budi Santoso"));
-check("no edit affordance survives the unlock", (await page.getByRole("button", { name: /Ubah data/ }).count()) === 0);
+// revisit.
+check("the gate leaves no button after unlocking", (await page.getByRole("button", DETAIL_BUTTON).count()) === 0);
+check("the gate leaves no residue after unlocking", !(await page.locator("body").textContent()).includes("Budi Santoso"));
 
 // Reference pages were never gated.
 await page.goto(`${BASE}/alat/jenis-truk-indonesia`, { waitUntil: "networkidle" });
-check("reference pages are not gated", (await page.getByRole("button", { name: "Buka kalkulator" }).count()) === 0);
+check("reference pages are not gated", (await page.getByRole("button", DETAIL_BUTTON).count()) === 0);
 
 console.log("\npages load and hydrate");
 
@@ -226,6 +251,17 @@ await widthField.fill("");
 await widthField.type("2,45", { delay: 12 });
 check("a decimal comma survives", await widthField.inputValue(), "2,45");
 
+// Two columns of two fields once left 50px for a price, so 120.000.000 read as
+// "120.00" on a laptop. A clipped number is a wrong number to whoever reads it.
+for (const slug of CALCULATORS) {
+  await page.goto(`${BASE}/alat/${slug}`, { waitUntil: "networkidle" });
+  await page.waitForTimeout(300);
+  const clipped = await page
+    .locator('#page-main-flow input[inputmode="decimal"]')
+    .evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.value));
+  check(`${slug}: no starting figure is cut off on desktop`, clipped.length === 0, clipped.join(", "));
+}
+
 console.log("\nevery input can explain itself");
 
 await page.goto(`${BASE}/alat/biaya-operasional-truk`, { waitUntil: "networkidle" });
@@ -274,6 +310,16 @@ await page.waitForTimeout(150);
 const after = await page.locator("#kepatuhan-panel").locator("..").textContent();
 check("changing road class changes the compliance output", before !== (await loadPanel.textContent()));
 check("class III flags the over-wide body", after.includes("Terlalu lebar"));
+// Special class has no published limits; the option used to read "null m".
+check("no road class option prints null", !(await page.getByLabel("Kelas jalan pada rute", { exact: true }).textContent()).includes("null"));
+await page.getByLabel("Panjang bak", { exact: true }).fill("12");
+await page.getByLabel("Tinggi bak", { exact: true }).fill("2,4");
+await page.getByLabel("Panjang kardus", { exact: true }).fill("40");
+await page.getByLabel("Lebar kardus", { exact: true }).fill("40");
+await page.getByLabel("Tinggi kardus", { exact: true }).fill("40");
+await page.getByLabel("Berat per kardus", { exact: true }).fill("1");
+await page.waitForTimeout(150);
+check("a 12 x 2.4 x 2.4 m body takes 1.080 cartons of 40 cm", (await page.getByTestId("hasil-singkat").textContent()).includes("1.080 kardus"));
 
 console.log("\nfleet cost calculator computes");
 
@@ -285,6 +331,7 @@ const costText = await costPanel.textContent();
 check("a cost per trip is produced", /Rp\s?\d/.test(costText));
 check("the derived tyre cost is shown beside its percentage", costText.includes("per set"));
 check("the empty-km explanation renders", costText.includes("Rit kosong"));
+check("the form does not open on its own mismatch warning", !costText.includes("belum cocok"));
 
 // Switching from a tractor unit to a light truck must move the answer a lot:
 // fuel, price, tyres and maintenance all re-seed from the class.
@@ -293,6 +340,7 @@ await page.getByLabel("Armada yang dihitung", { exact: true }).selectOption({ la
 await page.waitForTimeout(200);
 const costAfter = await costPanel.textContent();
 check("changing the vehicle re-seeds the cost model", costBefore !== costAfter);
+check("a light truck does not inherit the tractor's load", (await page.getByLabel("Muatan rata-rata sesungguhnya", { exact: true }).inputValue()) === "3,5");
 
 // Route pattern must rewrite the loaded/empty split.
 await page.getByLabel("Pola rute", { exact: true }).selectOption("pp-bermuatan");
@@ -308,6 +356,18 @@ const freePanel = page.locator("section").filter({ hasText: "Hari bebas terakhir
 // Dates are seeded on mount, so results only exist if hydration ran.
 check("dates seed on the client and results render", (await freePanel.textContent()).length > 0);
 check("a long-form date is shown, not a serial number", /\d{4}/.test(await freePanel.textContent()));
+await page.getByLabel("Tanggal bongkar atau keluar terminal", { exact: true }).fill("2026-03-01");
+await page.getByLabel("Tanggal pengambilan atau pengembalian", { exact: true }).fill("2026-03-31");
+await page.waitForTimeout(150);
+const slabCost = async () => (await page.getByTestId("hasil-singkat").textContent()).replace(/\s/g, " ");
+// 24 chargeable days: 3 x 300k + 4 x 600k + 17 x 1.2m.
+check("three default slabs price 24 days", (await slabCost()).includes("Rp 23.700.000"), await slabCost());
+await page.getByRole("button", { name: "Jenjang", exact: true }).click();
+await page.waitForTimeout(150);
+check("adding a slab at the same rate changes nothing", (await slabCost()).includes("Rp 23.700.000"), await slabCost());
+await page.getByLabel("Tanggal pengambilan atau pengembalian", { exact: true }).fill("2026-02-01");
+await page.waitForTimeout(150);
+check("a pickup before discharge is refused, not priced", (await page.getByTestId("hasil-singkat").count()) === 0);
 
 console.log("\nglossary filters");
 
@@ -418,6 +478,17 @@ for (const slug of ["", ...TOOLS]) {
   });
   check(`${slug || "hub"} keeps every element inside the viewport`, strays.length === 0, strays.join(", "));
 }
+
+// The pass above runs unlocked. First-time visitors see the other state.
+const freshPhone = await browser.newContext({ viewport: { width: 360, height: 780 } });
+const freshPage = await freshPhone.newPage();
+for (const slug of CALCULATORS) {
+  await freshPage.goto(`${BASE}/alat/${slug}`, { waitUntil: "networkidle" });
+  await freshPage.getByRole("button", DETAIL_BUTTON).click();
+  const overflow = await freshPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  check(`${slug} with the form open does not scroll sideways`, overflow <= 1, `${overflow}px of overflow`);
+}
+await freshPhone.close();
 
 console.log("\ntouch targets on a phone");
 

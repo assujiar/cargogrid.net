@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { HelpCircle, X } from "lucide-react";
+import { AlertTriangle, HelpCircle, X } from "lucide-react";
 import { useLanguage } from "../shared/LanguageProvider";
 
 /**
@@ -272,7 +272,7 @@ export function NumberField({ label, value, onChange, min, max, step = 1, suffix
           onChange={handleChange}
           onBlur={handleBlur}
           aria-describedby={[tip ? `${id}-tip` : null, hint ? `${id}-hint` : null].filter(Boolean).join(" ") || undefined}
-          className={`nm-input w-full rounded-xl px-4 py-3 text-sm font-semibold tabular-nums ${suffix ? "pr-14" : ""}`}
+          className={`nm-input w-full rounded-xl px-4 py-3 text-sm font-semibold tabular-nums ${suffix ? (suffix.length <= 2 ? "pr-9" : "pr-14") : ""}`}
         />
         {suffix && (
           <span className="pointer-events-none absolute right-3 top-1/2 max-w-[3.25rem] -translate-y-1/2 truncate text-right font-mono text-[10px] font-bold uppercase text-slate-400">
@@ -430,8 +430,69 @@ export function ToolPanel({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** The short result: three figures, no explanation, visible to everyone. */
 export function ResultGrid({ children }: { children: React.ReactNode }) {
-  return <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">{children}</div>;
+  return (
+    <div data-testid="hasil-singkat" className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
+      {children}
+    </div>
+  );
+}
+
+/**
+ * One-line warnings under the short result.
+ *
+ * These sit outside the contact gate on purpose: each one says the figure above
+ * is wrong, incomplete, or not allowed on the road, and that is part of the
+ * result rather than part of its explanation.
+ */
+export function ResultNotices({ items }: { items: (string | false | null | undefined)[] }) {
+  const shown = items.filter((item): item is string => Boolean(item));
+  return (
+    <div role="status">
+      {shown.length > 0 && (
+        <ul className="mt-4 flex flex-col gap-2">
+          {shown.map((item) => (
+            <li key={item} className="flex items-start gap-2 text-[12px] font-semibold leading-[1.6] text-brand-orange">
+              <AlertTriangle className="mt-[3px] h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+              {item}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export interface CalcStep {
+  label: string;
+  /** The sum with the visitor's own numbers in it, e.g. "2 CBM x 166,67 kg". */
+  formula: string;
+  result: string;
+}
+
+/** The working, line by line, so the visitor can redo it on paper. */
+export function CalcSteps({ steps }: { steps: CalcStep[] }) {
+  const { lang } = useLanguage();
+  return (
+    <div className="nm-deboss rounded-2xl p-5">
+      <h3 className="font-display text-sm font-bold text-slate-900">
+        {lang === "en" ? "How it was calculated" : "Cara menghitungnya"}
+      </h3>
+      <ol className="mt-4 flex flex-col gap-3">
+        {steps.map((step, index) => (
+          <li key={`${index}-${step.label}`} className="border-t border-slate-300/40 pt-3 first:border-t-0 first:pt-0">
+            <p className="text-[12px] font-semibold leading-snug text-slate-700">
+              {index + 1}. {step.label}
+            </p>
+            <p className="mt-1 text-[12px] leading-[1.7] tabular-nums text-slate-500">
+              {step.formula} = <strong className="font-bold text-slate-900">{step.result}</strong>
+            </p>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
 }
 
 export function ResultCard({

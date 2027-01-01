@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Plus, Trash2, ArrowRightLeft, Box, Package, Ship, Scale, Ruler } from "lucide-react";
+import { Plus, Trash2, ArrowRightLeft, Box, Package, Scale, Ruler } from "lucide-react";
 import {
   calculateShipment,
   formatNumber,
@@ -9,7 +9,8 @@ import {
   type CargoLine,
   type LengthUnit,
 } from "../../lib/logistics/volume";
-import { FieldLabel, NumberField, ResultCard, ResultGrid, SelectField, ToolPanel } from "./controls";
+import { CalcSteps, NumberField, ResultCard, ResultGrid, SelectField, ToolPanel, type CalcStep } from "./controls";
+import ToolGate from "./ToolGate";
 import { useLanguage } from "../shared/LanguageProvider";
 
 const UNITS: { value: LengthUnit; label: string; labelEn: string }[] = [
@@ -60,6 +61,44 @@ export default function CbmCalculator() {
 
   const mode = VOLUMETRIC_MODES.find((m) => m.id === modeId) || VOLUMETRIC_MODES[0];
   const result = useMemo(() => calculateShipment(rows, mode), [rows, mode]);
+
+  const num = (value: number, digits = 2) => formatNumber(value, digits, isEn);
+  const pcs = isEn ? "pcs" : "koli";
+  const steps: CalcStep[] = [
+    ...rows.map((row, index) => ({
+      label: isEn ? `Volume of packaging type ${index + 1}` : `Volume jenis kemasan ${index + 1}`,
+      formula: `${num(row.dims.length)} × ${num(row.dims.width)} × ${num(row.dims.height)} ${row.dims.unit} = ${num(result.lines[index]?.cbmPerPiece ?? 0, 4)} CBM × ${num(row.quantity, 0)} ${pcs}`,
+      result: `${num(result.lines[index]?.totalCbm ?? 0, 3)} CBM`,
+    })),
+    {
+      label: isEn ? "Actual weight" : "Berat aktual",
+      formula: rows.map((row) => `${num(row.quantity, 0)} ${pcs} × ${num(row.weightPerPiece)} kg`).join(" + "),
+      result: `${num(result.totalActualWeight)} kg`,
+    },
+    {
+      label: isEn ? "Volumetric weight" : "Berat volumetrik",
+      formula: `${num(result.totalCbm, 3)} CBM × ${num(mode.kgPerCbm)} kg${
+        mode.divisor ? ` (${num(1_000_000)} / ${num(mode.divisor)})` : ""
+      }`,
+      result: `${num(result.volumetricWeight)} kg`,
+    },
+    {
+      label: isEn ? "Chargeable weight, the larger of the two" : "Chargeable weight, yang lebih besar dari keduanya",
+      formula: isEn
+        ? `Larger of ${num(result.totalActualWeight)} kg and ${num(result.volumetricWeight)} kg`
+        : `Terbesar antara ${num(result.totalActualWeight)} kg dan ${num(result.volumetricWeight)} kg`,
+      result: `${num(result.chargeableWeight)} kg`,
+    },
+    ...(mode.id === "laut-lcl"
+      ? [
+          {
+            label: isEn ? "As revenue tons (W/M), the unit LCL rates use" : "Dalam revenue ton (W/M), satuan tarif LCL",
+            formula: `${num(result.chargeableWeight)} kg / ${num(1000)}`,
+            result: `${num(result.chargeableWeight / 1000, 3)} W/M`,
+          },
+        ]
+      : []),
+  ];
 
   function update(id: number, patch: Partial<Row>) {
     setRows((current) => current.map((row) => (row.id === id ? { ...row, ...patch } : row)));
@@ -167,81 +206,74 @@ export default function CbmCalculator() {
       <ResultGrid>
         <ResultCard
           label="Total volume"
-          value={`${formatNumber(result.totalCbm, 3, isEn)} CBM`}
-          hint={isEn ? `${formatNumber(result.totalPieces, 0, isEn)} pcs` : `${formatNumber(result.totalPieces, 0, isEn)} koli`}
+          value={`${num(result.totalCbm, 3)} CBM`}
           icon={<Box className="h-3 w-3" aria-hidden="true" />}
         />
         <ResultCard
-          label={isEn ? "Actual weight" : "Berat aktual"}
-          value={`${formatNumber(result.totalActualWeight, undefined, isEn)} kg`}
-          hint={isEn ? "From the scale" : "Hasil timbangan"}
-          icon={<Scale className="h-3 w-3" aria-hidden="true" />}
-        />
-        <ResultCard
-          label={isEn ? "Volumetric weight" : "Berat volumetrik"}
-          value={`${formatNumber(result.volumetricWeight, undefined, isEn)} kg`}
-          hint={`${formatNumber(mode.kgPerCbm, undefined, isEn)} kg per CBM`}
-          icon={<Ship className="h-3 w-3" aria-hidden="true" />}
-        />
-        <ResultCard
           label="Chargeable weight"
-          value={`${formatNumber(result.chargeableWeight, undefined, isEn)} kg`}
-          hint={
-            isEn
-              ? result.basis === "volume"
-                ? "Charged by volume"
-                : result.basis === "actual"
-                  ? "Charged by weight"
-                  : "Both are equal"
-              : result.basis === "volume"
-                ? "Ditagih menurut volume"
-                : result.basis === "actual"
-                  ? "Ditagih menurut berat"
-                  : "Keduanya setara"
-          }
+          value={`${num(result.chargeableWeight)} kg`}
           emphasis
           icon={<Package className="h-3 w-3" aria-hidden="true" />}
         />
+        <ResultCard
+          label={isEn ? "Charged by" : "Ditagih menurut"}
+          value={
+            result.basis === "volume"
+              ? "Volume"
+              : result.basis === "actual"
+                ? isEn
+                  ? "Actual weight"
+                  : "Berat aktual"
+                : isEn
+                  ? "Both are equal"
+                  : "Keduanya sama"
+          }
+          icon={<Scale className="h-3 w-3" aria-hidden="true" />}
+        />
       </ResultGrid>
 
-      {/* The density read-out is the part that changes behaviour. Knowing the
-          chargeable weight tells you this month's bill; knowing which side of
-          the break-even you sit on tells you whether repacking would ever pay. */}
-      <div className="nm-deboss mt-5 flex flex-col gap-4 rounded-2xl p-5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 items-start gap-3">
-          <ArrowRightLeft className="mt-0.5 h-4 w-4 flex-shrink-0 text-brand-teal" aria-hidden="true" />
-          <p className="min-w-0 text-[13px] leading-[1.7] text-slate-700">
-            {isEn ? (
-              <>
-                Your cargo density is{" "}
-                <strong className="font-bold text-slate-900">{formatNumber(result.densityKgPerCbm, undefined, isEn)} kg/CBM</strong>,
-                against a break-even of{" "}
-                <strong className="font-bold text-slate-900">{formatNumber(result.breakEvenDensity, undefined, isEn)} kg/CBM</strong>.
-              </>
-            ) : (
-              <>
-                Kepadatan muatan Anda{" "}
-                <strong className="font-bold text-slate-900">{formatNumber(result.densityKgPerCbm, undefined, isEn)} kg/CBM</strong>,
-                berbanding ambang{" "}
-                <strong className="font-bold text-slate-900">{formatNumber(result.breakEvenDensity, undefined, isEn)} kg/CBM</strong>.
-              </>
-            )}
+      <ToolGate toolSlug="kalkulator-cbm">
+        <CalcSteps steps={steps} />
+
+        {/* The density read-out is the part that changes behaviour. Knowing the
+            chargeable weight tells you this month's bill; knowing which side of
+            the break-even you sit on tells you whether repacking would ever pay. */}
+        <div className="nm-deboss mt-5 flex flex-col gap-4 rounded-2xl p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-start gap-3">
+            <ArrowRightLeft className="mt-0.5 h-4 w-4 flex-shrink-0 text-brand-teal" aria-hidden="true" />
+            <p className="min-w-0 text-[13px] leading-[1.7] text-slate-700">
+              {isEn ? (
+                <>
+                  Your cargo density is{" "}
+                  <strong className="font-bold text-slate-900">{formatNumber(result.densityKgPerCbm, undefined, isEn)} kg/CBM</strong>,
+                  against a break-even of{" "}
+                  <strong className="font-bold text-slate-900">{formatNumber(result.breakEvenDensity, undefined, isEn)} kg/CBM</strong>.
+                </>
+              ) : (
+                <>
+                  Kepadatan muatan Anda{" "}
+                  <strong className="font-bold text-slate-900">{formatNumber(result.densityKgPerCbm, undefined, isEn)} kg/CBM</strong>,
+                  berbanding ambang{" "}
+                  <strong className="font-bold text-slate-900">{formatNumber(result.breakEvenDensity, undefined, isEn)} kg/CBM</strong>.
+                </>
+              )}
+            </p>
+          </div>
+          <p className="text-[12px] font-semibold leading-[1.6] text-slate-500 sm:max-w-[15rem] sm:text-right">
+            {isEn
+              ? result.basis === "volume"
+                ? "Below break-even: denser packing lowers the bill directly."
+                : result.basis === "actual"
+                  ? "Above break-even: packing is already dense, the bill follows weight."
+                  : "Right at break-even."
+              : result.basis === "volume"
+                ? "Di bawah ambang: memadatkan kemasan langsung menurunkan tagihan."
+                : result.basis === "actual"
+                  ? "Di atas ambang: kemasan sudah padat, tagihan mengikuti berat."
+                  : "Tepat di ambang."}
           </p>
         </div>
-        <p className="text-[12px] font-semibold leading-[1.6] text-slate-500 sm:max-w-[15rem] sm:text-right">
-          {isEn
-            ? result.basis === "volume"
-              ? "Below break-even: denser packing lowers the bill directly."
-              : result.basis === "actual"
-                ? "Above break-even: packing is already dense, the bill follows weight."
-                : "Right at break-even."
-            : result.basis === "volume"
-              ? "Di bawah ambang: memadatkan kemasan langsung menurunkan tagihan."
-              : result.basis === "actual"
-                ? "Di atas ambang: kemasan sudah padat, tagihan mengikuti berat."
-                : "Tepat di ambang."}
-        </p>
-      </div>
+      </ToolGate>
     </ToolPanel>
   );
 }

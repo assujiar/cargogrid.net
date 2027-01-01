@@ -18,14 +18,14 @@
  * karena itu ditulis eksplisit di sini:
  *
  * 1. **Biaya tetap dibebankan ke seluruh km, termasuk km kosong.** Truk yang
- *    pulang kosong tetap menyusut, tetap dibayar cicilannya, tetap digaji
+ *    pulang kosong tetap menyusut, tetap dibayar bunganya, tetap digaji
  *    sopirnya. Membebankan biaya tetap hanya pada km bermuatan akan membuat
  *    tarif terlihat lebih murah daripada kenyataannya.
  *
  * 2. **Konsumsi bahan bakar isi dan kosong dihitung terpisah.** Selisihnya
  *    nyata -- pada contoh sumber, 2,5 berbanding 3,2 km per liter -- dan
  *    memakai satu angka rata-rata menggeser hasilnya beberapa persen pada pos
- *    biaya yang justru paling besar.
+ *    biaya yang besar.
  *
  * Tidak ada satu pun tarif yang ditanam di sini. Harga solar, tarif tol, dan
  * tarif penyeberangan berbeda per rute dan per tanggal; seluruhnya masuk
@@ -52,6 +52,11 @@ export interface FleetCostInput {
   actualVolumeM3: number;
 
   // Biaya tetap tahunan
+  /**
+   * Bunga pembiayaan atau sewa, BUKAN total cicilan. Pokok cicilan adalah harga
+   * kendaraan itu sendiri, dan harga itu sudah masuk lewat penyusutan;
+   * memasukkan cicilan penuh menghitung kendaraan yang sama dua kali.
+   */
   financingPerYear: number;
   insurancePerYear: number;
   taxPermitsPerYear: number;
@@ -332,6 +337,24 @@ export function fleetProfileForClass(mainClass: string): FleetProfile {
 }
 
 /**
+ * Bunga, asuransi, dan pajak awal untuk sebuah harga kendaraan.
+ *
+ * Ketiganya mengikuti harga kendaraan, dengan rasio yang sama seperti contoh
+ * sumber: 120, 25, dan 15 juta pada unit 1,5 miliar. Tanpa ini, pickup seharga
+ * 200 juta ikut menanggung bunga 120 juta setahun milik tractor head.
+ */
+export function ownershipCostsForPrice(
+  acquisitionPrice: number,
+): Pick<FleetCostInput, "financingPerYear" | "insurancePerYear" | "taxPermitsPerYear"> {
+  const share = (ratio: number) => Math.round((acquisitionPrice * ratio) / 100_000) * 100_000;
+  return {
+    financingPerYear: share(120 / 1500),
+    insurancePerYear: share(25 / 1500),
+    taxPermitsPerYear: share(15 / 1500),
+  };
+}
+
+/**
  * Pos perawatan sebagai porsi harga kendaraan.
  *
  * Ini cara yang lazim dipakai dalam analisis biaya armada, dan alasannya
@@ -458,13 +481,13 @@ export function calculateFleetCost(input: FleetCostInput, isEn = false): FleetCo
     emptyKmRatio: safeDivide(input.emptyKmPerTrip, totalKmPerTrip),
     breakdown: isEn
       ? [
-          { label: "Fixed costs (depreciation, financing, salaries, overhead)", amount: fixedShare },
+          { label: "Fixed costs (depreciation, interest, salaries, overhead)", amount: fixedShare },
           { label: "Fuel", amount: fuelCostPerTrip },
           { label: "Tyres, maintenance, and lubricants", amount: runningShare },
           { label: "Toll, ferry, handling, crew allowance", amount: tripVariableCost },
         ]
       : [
-          { label: "Biaya tetap (penyusutan, cicilan, gaji, overhead)", amount: fixedShare },
+          { label: "Biaya tetap (penyusutan, bunga, gaji, overhead)", amount: fixedShare },
           { label: "Bahan bakar", amount: fuelCostPerTrip },
           { label: "Ban, perawatan, dan pelumas", amount: runningShare },
           { label: "Tol, penyeberangan, bongkar muat, uang jalan", amount: tripVariableCost },
@@ -504,7 +527,9 @@ export const FLEET_COST_DEFAULTS: FleetCostInput = {
   crewFixedPerYear: 120_000_000,
   trackingSubscriptionPerYear: 12_000_000,
   overheadPerYear: 90_000_000,
-  fuelPricePerLitre: 13_500,
+  // Solar subsidi (Biosolar), Rp6.800 per 28 Desember 2026. Dipilih pemilik
+  // situs; nonsubsidi jauh di atasnya, dan keterangan kolomnya menyebut itu.
+  fuelPricePerLitre: 6_800,
   fuelKmPerLitreLoaded: 2.5,
   fuelKmPerLitreEmpty: 3.2,
   additivePerKm: 250,

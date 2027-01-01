@@ -90,6 +90,8 @@ export interface FreeTimeInput {
 
 export interface SlabCharge {
   slab: TariffSlab;
+  /** Last day this band really covers, after the next band has cut it short. `null` is open-ended. */
+  effectiveToDay: number | null;
   days: number;
   /** Cost for all containers in this band. */
   amount: number;
@@ -104,6 +106,13 @@ export interface FreeTimeResult {
   breakdown: SlabCharge[];
   totalPerContainer: number;
   total: number;
+  /**
+   * Chargeable days no band covers, so they are missing from the total. Above
+   * zero the estimate is too low, and the page has to say so.
+   */
+  uncoveredDays: number;
+  /** The end date falls before the start date, so nothing here means anything. */
+  endBeforeStart: boolean;
   /** True when the container came out within free time. */
   withinFreeTime: boolean;
 }
@@ -134,16 +143,23 @@ export function calculateFreeTime(input: FreeTimeInput): FreeTimeResult {
   // report a total several times too high.
   const slabs = [...input.slabs].sort((a, b) => a.fromDay - b.fromDay);
 
-  for (const slab of slabs) {
-    if (chargeableDays < slab.fromDay) continue;
-    const bandEnd = slab.toDay === null ? chargeableDays : Math.min(slab.toDay, chargeableDays);
-    const days = bandEnd - slab.fromDay + 1;
-    if (days <= 0) continue;
+  // Each band ends where the next one starts. Adding a band after an open-ended
+  // one used to leave both running, and every day past the new start was charged
+  // twice.
+  slabs.forEach((slab, index) => {
+    const from = Math.max(1, slab.fromDay);
+    const next = slabs[index + 1];
+    const ends = [slab.toDay, next ? Math.max(1, next.fromDay) - 1 : null].filter((d): d is number => d !== null);
+    const effectiveToDay = ends.length > 0 ? Math.min(...ends) : null;
+    const days = Math.min(effectiveToDay ?? chargeableDays, chargeableDays) - from + 1;
+    if (days <= 0) return;
 
     const perContainer = days * slab.ratePerDay;
     totalPerContainer += perContainer;
-    breakdown.push({ slab, days, amount: perContainer * containers });
-  }
+    breakdown.push({ slab, effectiveToDay, days, amount: perContainer * containers });
+  });
+
+  const coveredDays = breakdown.reduce((sum, charge) => sum + charge.days, 0);
 
   return {
     lastFreeDay,
@@ -153,6 +169,8 @@ export function calculateFreeTime(input: FreeTimeInput): FreeTimeResult {
     breakdown,
     totalPerContainer,
     total: totalPerContainer * containers,
+    uncoveredDays: chargeableDays - coveredDays,
+    endBeforeStart: toDayNumber(input.endDate) < toDayNumber(input.startDate),
     withinFreeTime: chargeableDays === 0,
   };
 }

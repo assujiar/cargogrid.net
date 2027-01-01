@@ -49,7 +49,7 @@ export const tool: Tool = {
     },
     {
       type: "p",
-      text: "Truk tetap menyusut ketika sedang parkir. Cicilannya tetap berjalan, asuransinya tetap dibayar, sopirnya tetap digaji, dan bagian dari biaya kantor tetap melekat padanya. Semua itu tidak muncul di kuitansi mana pun sepanjang perjalanan, sehingga tidak pernah terasa sebagai biaya rit ini, padahal justru pos inilah yang biasanya terbesar.",
+      text: "Truk tetap menyusut ketika sedang parkir. Bunga leasing-nya tetap berjalan, asuransinya tetap dibayar, sopirnya tetap digaji, dan bagian dari biaya kantor tetap melekat padanya. Semua itu tidak muncul di kuitansi mana pun sepanjang perjalanan, sehingga tidak pernah terasa sebagai biaya rit ini, padahal justru pos inilah yang biasanya terbesar.",
     },
     {
       type: "callout",
@@ -70,9 +70,9 @@ export const tool: Tool = {
       type: "ol",
       items: [
         "**Penyusutan tahunan** = (harga perolehan dikurangi nilai sisa) dibagi umur ekonomis.",
-        "**Biaya tetap tahunan** = penyusutan ditambah cicilan, asuransi, pajak dan perizinan, gaji tetap awak, langganan sistem, serta overhead yang dibebankan.",
+        "**Biaya tetap tahunan** = penyusutan ditambah bunga leasing atau sewa, asuransi, pajak dan perizinan, gaji tetap awak, langganan sistem, serta overhead yang dibebankan.",
         "**Biaya tetap per kilometer** = biaya tetap tahunan dibagi kilometer efektif setahun, yaitu rencana kilometer dikali faktor ketersediaan armada.",
-        "**Biaya bahan bakar per rit** dihitung terpisah untuk jarak bermuatan dan jarak kosong, karena konsumsinya memang berbeda dan pos ini yang paling besar.",
+        "**Biaya bahan bakar per rit** dihitung terpisah untuk jarak bermuatan dan jarak kosong, karena konsumsinya memang berbeda.",
         "**Biaya ban per kilometer** = harga satu set dibagi umur pakainya, ditambah perawatan, pelumas, dan cairan aditif.",
         "**Biaya per rit** = biaya tetap per km dikali jarak total, ditambah bahan bakar, ditambah biaya jalan per km dikali jarak total, ditambah pos per rit seperti tol, penyeberangan, bongkar muat, dan uang jalan.",
       ],
@@ -118,13 +118,13 @@ export const tool: Tool = {
     },
     {
       type: "p",
-      text: "Beberapa pos tidak sedikit berbeda antar kelas armada, melainkan berbeda berkali-kali lipat. Rangkaian tractor head menempuh sekitar 2,5 kilometer per liter; truk ringan bisa tiga kali lipat itu. Karena itu mengganti pilihan armada ikut mengganti konsumsi bahan bakar, harga perolehan, umur ban, dan gaji tetap awak. Biaya ban dan perawatan ikut menyesuaikan dengan sendirinya, karena keduanya dihitung sebagai porsi harga kendaraan.",
+      text: "Beberapa pos tidak sedikit berbeda antar kelas armada, melainkan berbeda berkali-kali lipat. Rangkaian tractor head menempuh sekitar 2,5 kilometer per liter; truk ringan bisa tiga kali lipat itu. Karena itu mengganti pilihan armada ikut mengganti konsumsi bahan bakar, harga perolehan, umur ban, gaji tetap awak, bunga, asuransi, pajak, serta muatan rata-ratanya. Biaya ban dan perawatan ikut menyesuaikan dengan sendirinya, karena keduanya dihitung sebagai porsi harga kendaraan.",
     },
     {
       type: "callout",
       tone: "warning",
       title: "Konsumsi bahan bakar tidak punya angka baku",
-      body: "Kilometer per liter ditentukan medan, bobot muatan, umur mesin, gaya mengemudi, dan seberapa sering kendaraan terjebak macet. Dua unit yang persis sama pada rute yang berbeda bisa berselisih puluhan persen. Angka awal di sini hanya supaya kolomnya tidak kosong dan tidak meleset kelas. Angka yang benar ada di catatan pengisian solar armada Anda sendiri, dan karena bahan bakar adalah pos biaya terbesar, itulah yang paling layak diukur lebih dulu.",
+      body: "Kilometer per liter ditentukan medan, bobot muatan, umur mesin, gaya mengemudi, dan seberapa sering kendaraan terjebak macet. Dua unit yang persis sama pada rute yang berbeda bisa berselisih puluhan persen. Angka awal di sini hanya supaya kolomnya tidak kosong dan tidak meleset kelas. Angka yang benar ada di catatan pengisian solar armada Anda sendiri, dan karena bahan bakar termasuk pos biaya besar di setiap rit, itulah yang paling layak diukur lebih dulu.",
     },
     {
       type: "p",
@@ -254,7 +254,7 @@ export const tool: Tool = {
     },
     {
       type: "p",
-      text: "A truck keeps depreciating while it's parked. Its installment keeps running, its insurance keeps getting paid, its driver keeps getting a salary, and a share of office overhead keeps sitting on it. None of that shows up on any receipt from the trip, so it never feels like a cost of this run, even though it's usually the largest line item of all.",
+      text: "A truck keeps depreciating while it's parked. Its leasing interest keeps running, its insurance keeps getting paid, its driver keeps getting a salary, and a share of office overhead keeps sitting on it. None of that shows up on any receipt from the trip, so it never feels like a cost of this run, even though it's usually the largest line item of all.",
     },
     {
       type: "callout",
@@ -275,9 +275,9 @@ export const tool: Tool = {
       type: "ol",
       items: [
         "**Annual depreciation** = (acquisition price minus residual value) divided by economic life.",
-        "**Annual fixed cost** = depreciation plus installment, insurance, tax and permits, fixed crew salary, system subscriptions, and allocated overhead.",
+        "**Annual fixed cost** = depreciation plus leasing interest or rental, insurance, tax and permits, fixed crew salary, system subscriptions, and allocated overhead.",
         "**Fixed cost per kilometer** = annual fixed cost divided by effective kilometers per year, which is planned kilometers multiplied by the fleet availability factor.",
-        "**Fuel cost per trip** is calculated separately for loaded distance and empty distance, because consumption genuinely differs and this is the single largest line item.",
+        "**Fuel cost per trip** is calculated separately for loaded distance and empty distance, because consumption genuinely differs.",
         "**Tire cost per kilometer** = the price of one set divided by its service life, plus maintenance, lubricants, and additive fluids.",
         "**Cost per trip** = fixed cost per km multiplied by total distance, plus fuel, plus road cost per km multiplied by total distance, plus per-trip items such as toll, ferry crossing, loading/unloading, and per-diem.",
       ],
@@ -323,13 +323,13 @@ export const tool: Tool = {
     },
     {
       type: "p",
-      text: "Some line items don't just differ a little between fleet classes, they differ by multiples. A tractor-trailer combination covers about 2.5 kilometers per liter; a light truck can do three times that. So changing the fleet selection also changes fuel consumption, acquisition price, tire life, and fixed crew salary. Tire and maintenance costs adjust along with it automatically, because both are calculated as a share of vehicle price.",
+      text: "Some line items don't just differ a little between fleet classes, they differ by multiples. A tractor-trailer combination covers about 2.5 kilometers per liter; a light truck can do three times that. So changing the fleet selection also changes fuel consumption, acquisition price, tire life, fixed crew salary, interest, insurance, tax, and average load. Tire and maintenance costs adjust along with it automatically, because both are calculated as a share of vehicle price.",
     },
     {
       type: "callout",
       tone: "warning",
       title: "Fuel consumption has no fixed figure",
-      body: "Kilometers per liter is shaped by terrain, cargo weight, engine age, driving style, and how often the vehicle sits in traffic. Two identical units on different routes can differ by tens of percent. The default figure here exists only so the field isn't blank and isn't off by a whole class. The correct figure is in your own fleet's fuel logs, and since fuel is the largest cost line item, it's the one most worth measuring first.",
+      body: "Kilometers per liter is shaped by terrain, cargo weight, engine age, driving style, and how often the vehicle sits in traffic. Two identical units on different routes can differ by tens of percent. The default figure here exists only so the field isn't blank and isn't off by a whole class. The correct figure is in your own fleet's fuel logs, and since fuel is a major cost on every trip, it's the one most worth measuring first.",
     },
     {
       type: "p",

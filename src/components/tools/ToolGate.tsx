@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect, useId, useState } from "react";
-import { AlertCircle, ArrowRight, Loader2, Lock } from "lucide-react";
+import React, { useEffect, useId, useRef, useState } from "react";
+import { AlertCircle, ArrowRight, ListChecks, Loader2, Lock } from "lucide-react";
 import {
   EMPTY_TOOL_LEAD,
   readStoredLead,
@@ -14,25 +14,26 @@ import { getAttributionSnapshot } from "../../lib/tracking";
 import { useLanguage } from "../shared/LanguageProvider";
 
 /**
- * Contact gate in front of the calculators.
+ * Contact gate in front of a calculator's detailed explanation.
  *
- * Three properties are load-bearing and easy to lose in a refactor:
+ * Four properties are load-bearing and easy to lose in a refactor:
  *
- * 1. **Only the instrument is gated.** The explanation, the worked examples,
- *    the FAQ and the source register below stay rendered and indexable. The
- *    calculators exist to be found by people searching for how to work
- *    something out, and a page whose entire body sits behind a form is a page
- *    a crawler sees as empty.
+ * 1. **The calculator itself is never gated.** Anyone can type their figures
+ *    and read the short result. The form only appears once somebody asks how
+ *    the number came about, which is the moment they have a reason to fill it
+ *    in.
  *
- * 2. **Asked once, not once per tool.** A visitor who unlocked the CBM
- *    calculator is not asked again on the truck one. Without that, someone
- *    working through three calculators fills the same form three times and
- *    stops after the first.
+ * 2. **Warnings stay outside.** Anything that makes the short result wrong or
+ *    incomplete belongs above the gate. Asking for a phone number before
+ *    admitting a figure is unreliable would be indefensible.
  *
- * 3. **The form never blocks on the network.** If the write fails, the visitor
- *    is unlocked anyway and the failure is reported quietly. Losing a lead row
- *    is a bad afternoon; refusing to let someone calculate because our database
- *    is unreachable is a bad reputation.
+ * 3. **Asked once, not once per tool.** A visitor who opened the explanation on
+ *    the CBM calculator sees it straight away on the truck one.
+ *
+ * 4. **The form never blocks on the network.** If the write fails, the
+ *    explanation opens anyway and the failure is reported quietly. Losing a
+ *    lead row is a bad afternoon; refusing to explain a number because our
+ *    database is unreachable is a bad reputation.
  */
 
 interface FieldSpec {
@@ -77,17 +78,7 @@ const FIELDS: FieldSpec[] = [
   },
 ];
 
-export default function ToolGate({
-  toolSlug,
-  toolTitle,
-  toolTitleEn,
-  children,
-}: {
-  toolSlug: string;
-  toolTitle: string;
-  toolTitleEn: string;
-  children: React.ReactNode;
-}) {
+export default function ToolGate({ toolSlug, children }: { toolSlug: string; children: React.ReactNode }) {
   const { lang } = useLanguage();
   const isEn = lang === "en";
   const formId = useId();
@@ -98,10 +89,13 @@ export default function ToolGate({
   // HTML, which React reports as a hydration mismatch.
   const [unlocked, setUnlocked] = useState(false);
   const [ready, setReady] = useState(false);
+  const [open, setOpen] = useState(false);
   const [lead, setLead] = useState<ToolLead>(EMPTY_TOOL_LEAD);
   const [errors, setErrors] = useState<Partial<Record<ToolLeadField, string>>>({});
   const [submitting, setSubmitting] = useState(false);
-  const [saveWarning, setSaveWarning] = useState<string | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const detailRef = useRef<HTMLDivElement>(null);
+  const justUnlocked = useRef(false);
 
   useEffect(() => {
     const stored = readStoredLead();
@@ -111,6 +105,20 @@ export default function ToolGate({
     }
     setReady(true);
   }, []);
+
+  // The button and the form both disappear when they have done their job, so
+  // focus has to be carried to whatever replaced them or a keyboard user is
+  // dropped back at the top of the page.
+  useEffect(() => {
+    if (open) document.getElementById(`${formId}-${FIELDS[0].key}`)?.focus();
+  }, [open, formId]);
+
+  useEffect(() => {
+    if (unlocked && justUnlocked.current) {
+      justUnlocked.current = false;
+      detailRef.current?.focus();
+    }
+  }, [unlocked]);
 
   function update(key: ToolLeadField, value: string) {
     setLead((current) => ({ ...current, [key]: value }));
@@ -130,7 +138,6 @@ export default function ToolGate({
     }
 
     setSubmitting(true);
-    setSaveWarning(null);
 
     try {
       const attribution = await getAttributionSnapshot().catch(() => ({}));
@@ -146,139 +153,138 @@ export default function ToolGate({
           setSubmitting(false);
           return;
         }
-        setSaveWarning(
-          isEn
-            ? "Your details weren't saved in our system, but the calculator is ready to use."
-            : "Data Anda belum tersimpan di sistem kami, tetapi kalkulator sudah bisa dipakai.",
-        );
+        setSaveFailed(true);
       }
     } catch {
-      setSaveWarning(
-        isEn
-          ? "Your details weren't saved in our system, but the calculator is ready to use."
-          : "Data Anda belum tersimpan di sistem kami, tetapi kalkulator sudah bisa dipakai.",
-      );
+      setSaveFailed(true);
     }
 
     storeLead(lead);
+    justUnlocked.current = true;
     setUnlocked(true);
     setSubmitting(false);
   }
 
-  // Before the stored-lead check runs there is no honest answer to "is this
-  // visitor unlocked", so the slot holds its height rather than flashing a form
-  // at somebody who filled it in last week.
-  if (!ready) {
+  if (unlocked) {
     return (
-      <div className="nm-emboss flex min-h-[18rem] items-center justify-center rounded-3xl bg-[#eef2f6]/60 p-8">
-        <Loader2 className="h-5 w-5 animate-spin text-slate-400" aria-hidden="true" />
-        <span className="sr-only">{isEn ? "Loading" : "Memuat"}</span>
+      <div
+        ref={detailRef}
+        tabIndex={-1}
+        role="region"
+        aria-label={isEn ? "Calculation details" : "Detail perhitungan"}
+        className="mt-5 scroll-mt-28 focus:outline-none"
+      >
+        {saveFailed && (
+          <p role="status" className="mb-4 text-[11px] font-semibold leading-[1.6] text-brand-orange">
+            {isEn
+              ? "Your details weren't saved in our system, but the explanation is open."
+              : "Data Anda belum tersimpan di sistem kami, tetapi penjelasannya sudah terbuka."}
+          </p>
+        )}
+        {children}
       </div>
     );
   }
 
-  // Once the form is behind them the visitor is here to calculate, so the gate
-  // gets out of the way completely: no banner naming them back at themselves,
-  // no edit affordance for data they will never look at again. The calculator
-  // is the page.
-  if (unlocked) {
-    return <>{children}</>;
+  if (!open) {
+    return (
+      // Invisible until the stored-lead check has run: the slot keeps its
+      // height, and nobody who filled the form last week sees it flash past.
+      <div className={`mt-5 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between ${ready ? "" : "invisible"}`}>
+        <p className="text-[13px] leading-[1.7] text-slate-600">
+          {isEn ? "Want to see where these numbers come from?" : "Mau tahu dari mana angka ini didapat?"}
+        </p>
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="nm-btn-accent inline-flex w-full flex-shrink-0 items-center justify-center gap-2 rounded-full px-6 py-3 text-xs font-extrabold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:w-auto"
+        >
+          <ListChecks className="h-4 w-4" aria-hidden="true" />
+          {isEn ? "See the calculation details" : "Lihat detail perhitungan"}
+        </button>
+      </div>
+    );
   }
 
   return (
-    <section aria-labelledby={`${formId}-heading`} className="nm-emboss overflow-hidden rounded-3xl bg-[#eef2f6]/60">
-      {/* A teal band across the top so the gate reads as a step in the tool, not
-          as an error state or an interstitial ad. */}
-      <div className="flex items-center gap-3 bg-gradient-to-r from-brand-teal to-brand-teal-accent px-6 py-4 sm:px-8">
-        <Lock className="h-4 w-4 flex-shrink-0 text-white/90" aria-hidden="true" />
-        <p className="font-mono text-[10px] font-black uppercase tracking-[0.14em] text-white/95">
-          {isEn ? "Enter your details to unlock the calculator" : "Isi data untuk membuka kalkulator"}
-        </p>
-      </div>
+    <div role="group" aria-labelledby={`${formId}-heading`} className="nm-deboss mt-5 rounded-2xl p-5 sm:p-6">
+      <h3
+        id={`${formId}-heading`}
+        className="flex items-center gap-2 font-display text-base font-black tracking-tight text-slate-900"
+      >
+        <Lock className="h-4 w-4 flex-shrink-0 text-brand-teal" aria-hidden="true" />
+        {isEn ? "Enter your details to open the explanation" : "Isi data diri untuk membuka penjelasannya"}
+      </h3>
+      <p className="mt-2 text-[13px] leading-[1.7] text-slate-600">
+        {isEn
+          ? "Free, and asked only once. After this, the details open right away on every calculator on this device."
+          : "Gratis, dan cukup sekali. Setelah ini, detail di semua kalkulator langsung terbuka di perangkat ini."}
+      </p>
 
-      <div className="p-6 sm:p-8">
-        <h2 id={`${formId}-heading`} className="font-display text-xl font-black tracking-tight text-slate-900 sm:text-2xl">
-          {isEn ? toolTitleEn : toolTitle}
-        </h2>
-        <p className="mt-3 max-w-2xl text-[14px] leading-[1.75] text-slate-600">
-          {isEn
-            ? "This calculator is free. We only ask for your contact details once, then every calculator on the Tools page unlocks on this device. The explanation, worked examples, and reference tables below stay readable without filling in anything."
-            : "Kalkulator ini gratis. Kami hanya meminta data kontak Anda sekali, lalu seluruh kalkulator di halaman Alat terbuka di perangkat ini. Penjelasan, contoh perhitungan, dan tabel rujukan di bawah tetap bisa dibaca tanpa mengisi apa pun."}
-        </p>
-
-        <form onSubmit={handleSubmit} noValidate className="mt-7 flex flex-col gap-5">
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-            {FIELDS.map((field) => {
-              const id = `${formId}-${field.key}`;
-              const error = errors[field.key];
-              return (
-                <div key={field.key} className="min-w-0">
-                  <label
-                    htmlFor={id}
-                    className="mb-2 block font-mono text-[10px] font-black uppercase tracking-[0.12em] text-slate-500"
+      <form onSubmit={handleSubmit} noValidate className="mt-5 flex flex-col gap-5">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+          {FIELDS.map((field) => {
+            const id = `${formId}-${field.key}`;
+            const error = errors[field.key];
+            return (
+              <div key={field.key} className="min-w-0">
+                <label
+                  htmlFor={id}
+                  className="mb-2 block font-mono text-[10px] font-black uppercase tracking-[0.12em] text-slate-500"
+                >
+                  {isEn ? field.labelEn : field.label}
+                  <span className="ml-1 text-brand-orange" aria-hidden="true">
+                    *
+                  </span>
+                </label>
+                <input
+                  id={id}
+                  type="text"
+                  required
+                  value={lead[field.key]}
+                  onChange={(event) => update(field.key, event.target.value)}
+                  placeholder={field.placeholder}
+                  autoComplete={field.autoComplete}
+                  inputMode={field.inputMode}
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={error ? `${id}-error` : undefined}
+                  className={`nm-input w-full rounded-xl px-4 py-3 text-sm font-semibold ${
+                    error ? "ring-2 ring-brand-orange/60" : ""
+                  }`}
+                />
+                {error && (
+                  <p
+                    id={`${id}-error`}
+                    role="alert"
+                    className="mt-1.5 flex items-start gap-1.5 text-[11px] font-semibold leading-[1.5] text-brand-orange"
                   >
-                    {isEn ? field.labelEn : field.label}
-                    <span className="ml-1 text-brand-orange" aria-hidden="true">
-                      *
-                    </span>
-                  </label>
-                  <input
-                    id={id}
-                    type="text"
-                    required
-                    value={lead[field.key]}
-                    onChange={(event) => update(field.key, event.target.value)}
-                    placeholder={field.placeholder}
-                    autoComplete={field.autoComplete}
-                    inputMode={field.inputMode}
-                    aria-invalid={error ? true : undefined}
-                    aria-describedby={error ? `${id}-error` : undefined}
-                    className={`nm-input w-full rounded-xl px-4 py-3 text-sm font-semibold ${
-                      error ? "ring-2 ring-brand-orange/60" : ""
-                    }`}
-                  />
-                  {error && (
-                    <p
-                      id={`${id}-error`}
-                      role="alert"
-                      className="mt-1.5 flex items-start gap-1.5 text-[11px] font-semibold leading-[1.5] text-brand-orange"
-                    >
-                      <AlertCircle className="mt-px h-3 w-3 flex-shrink-0" aria-hidden="true" />
-                      {error}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                    <AlertCircle className="mt-px h-3 w-3 flex-shrink-0" aria-hidden="true" />
+                    {error}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
 
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-end">
-            <button
-              type="submit"
-              disabled={submitting}
-              className="nm-btn-accent inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 text-xs font-extrabold disabled:cursor-not-allowed disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-            >
-              {submitting ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  {isEn ? "Preparing calculator" : "Menyiapkan kalkulator"}
-                </>
-              ) : (
-                <>
-                  {isEn ? "Unlock calculator" : "Buka kalkulator"}
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </>
-              )}
-            </button>
-          </div>
-
-          {saveWarning && (
-            <p role="status" className="text-[11px] font-semibold leading-[1.6] text-brand-orange">
-              {saveWarning}
-            </p>
+        <button
+          type="submit"
+          disabled={submitting}
+          className="nm-btn-accent inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 text-xs font-extrabold disabled:cursor-not-allowed disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:self-end"
+        >
+          {submitting ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              {isEn ? "Opening" : "Membuka"}
+            </>
+          ) : (
+            <>
+              {isEn ? "Open the explanation" : "Buka penjelasan"}
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </>
           )}
-        </form>
-      </div>
-    </section>
+        </button>
+      </form>
+    </div>
   );
 }

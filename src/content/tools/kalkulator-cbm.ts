@@ -56,7 +56,7 @@ export const tool: Tool = {
       type: "callout",
       tone: "insight",
       title: "Keduanya sebenarnya rumus yang sama",
-      body: "Satu meter kubik adalah 1.000.000 sentimeter kubik. Membaginya dengan 6.000 sama saja dengan mengalikannya dengan 166,67 kg per CBM. Jadi divisor 6.000 dan aturan 1 CBM = 1.000 kg bukan dua sistem yang berbeda; keduanya menyatakan hal yang persis sama, hanya dengan angka penukar yang berbeda. Laut menghargai volume enam kali lebih longgar daripada udara.",
+      body: "Satu meter kubik adalah 1.000.000 sentimeter kubik. Membaginya dengan 6.000 sama saja dengan mengalikannya dengan 166,67 kg per CBM. Jadi divisor 6.000 dan aturan 1 CBM = 1.000 kg bukan dua sistem yang berbeda; keduanya menyatakan hal yang persis sama, hanya dengan angka penukar yang berbeda. Karena itu kardus yang sama punya berat volumetrik enam kali lebih besar lewat laut LCL daripada lewat udara.",
     },
     {
       type: "table",
@@ -84,7 +84,7 @@ export const tool: Tool = {
     },
     {
       type: "p",
-      text: "Konsekuensi praktisnya, ada satu angka kepadatan yang menentukan nasib setiap kiriman. Untuk kargo udara angkanya 166,67 kg per CBM. Muatan yang lebih padat dari itu ditagih menurut timbangan; yang lebih ringan ditagih menurut volumenya. Kalkulator di atas menampilkan kepadatan muatan Anda tepat di sebelah angka ambang itu, karena begitu Anda tahu berada di sisi mana, Anda tahu apa yang perlu diperbaiki.",
+      text: "Konsekuensi praktisnya, ada satu angka kepadatan yang menentukan nasib setiap kiriman. Untuk kargo udara angkanya 166,67 kg per CBM. Muatan yang lebih padat dari itu ditagih menurut timbangan; yang lebih ringan ditagih menurut volumenya. Detail perhitungan di kalkulator menampilkan kepadatan muatan Anda tepat di sebelah angka ambang itu, karena begitu Anda tahu berada di sisi mana, Anda tahu apa yang perlu diperbaiki.",
     },
     {
       type: "callout",
@@ -143,7 +143,7 @@ export const tool: Tool = {
       type: "callout",
       tone: "insight",
       title: "Both are actually the same formula",
-      body: "One cubic meter is 1,000,000 cubic centimeters. Dividing by 6,000 is the same as multiplying by 166.67 kg per CBM. So the 6,000 divisor and the 1 CBM = 1,000 kg rule aren't two different systems; they express exactly the same thing, just with different conversion factors. Sea freight values volume six times more generously than air.",
+      body: "One cubic meter is 1,000,000 cubic centimeters. Dividing by 6,000 is the same as multiplying by 166.67 kg per CBM. So the 6,000 divisor and the 1 CBM = 1,000 kg rule aren't two different systems; they express exactly the same thing, just with different conversion factors. That is why the same carton has six times the volumetric weight by LCL sea freight as it does by air.",
     },
     {
       type: "table",
@@ -171,7 +171,7 @@ export const tool: Tool = {
     },
     {
       type: "p",
-      text: "In practice, one density figure decides every shipment's fate. For air cargo that figure is 166.67 kg per CBM. Cargo denser than that is billed on actual weight; lighter cargo is billed on volume. The calculator above shows your cargo's density right next to that threshold, because once you know which side you're on, you know what needs fixing.",
+      text: "In practice, one density figure decides every shipment's fate. For air cargo that figure is 166.67 kg per CBM. Cargo denser than that is billed on actual weight; lighter cargo is billed on volume. The calculator's details show your cargo's density right next to that threshold, because once you know which side you're on, you know what needs fixing.",
     },
     {
       type: "callout",

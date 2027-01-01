@@ -15,6 +15,7 @@ import {
   EmailLog
 } from "../lib/storage";
 import { supabase } from "../lib/supabase";
+import { parseMeetingSlot, todayInWib, wibDateTime } from "../lib/meetingSlots";
 import {
   Users,
   Calendar,
@@ -375,6 +376,7 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
   const [platform, setPlatform] = useState<Meeting['platform']>("Google Meet");
   const [adminNotes, setAdminNotes] = useState("");
   const [scheduleSuccess, setScheduleSuccess] = useState(false);
+  const [scheduleError, setScheduleError] = useState("");
 
   // Email Viewer Modal
   const [viewingEmail, setViewingEmail] = useState<EmailLog | null>(null);
@@ -436,17 +438,14 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
         const q = await getQuestionnaireByInquiryId(selectedInquiry.id);
         setSelectedInquiryQuestionnaire(q || null);
 
-        // Auto fill schedule form based on preferences
-        if (q && q.preferredSlots && q.preferredSlots.length > 0) {
-        // Auto seed a simulated meeting link
-        const randomMeetId = Math.random().toString(36).substr(2, 3) + "-" + Math.random().toString(36).substr(2, 4) + "-" + Math.random().toString(36).substr(2, 3);
-        setMeetingUrl(`https://meet.google.com/${randomMeetId}`);
-        setAdminNotes(`Sesi meeting kualifikasi. Customer sangat memprioritaskan modul ${q.desiredModules.join(", ")} dengan rute ${q.primaryRoutes}.`);
-        } else {
-          const randomMeetId = Math.random().toString(36).substr(2, 3) + "-" + Math.random().toString(36).substr(2, 4) + "-" + Math.random().toString(36).substr(2, 3);
-          setMeetingUrl(`https://meet.google.com/${randomMeetId}`);
-          setAdminNotes("");
-        }
+        setAdminNotes(
+          q?.preferredSlots?.length
+            ? `Sesi meeting kualifikasi. Customer sangat memprioritaskan modul ${q.desiredModules.join(", ")} dengan rute ${q.primaryRoutes}.`
+            : ""
+        );
+        // Left empty on purpose: this link is emailed to the customer, so it has to be a real room.
+        setMeetingUrl("");
+        setScheduleError("");
         setScheduledDate("");
         setScheduledTime("");
         setPlatform("Google Meet");
@@ -461,22 +460,25 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
     e.preventDefault();
     if (!selectedInquiry) return;
 
-    let finalTime = "";
-    if (scheduledDate && scheduledTime) {
-      finalTime = `${scheduledDate}T${scheduledTime}:00+07:00`;
-    } else {
-      // Fallback: If they haven't explicitly picked calendar inputs, pick a mock time 2 days from now at 10 AM
-      const d = new Date();
-      d.setDate(d.getDate() + 2);
-      finalTime = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}T10:00:00+07:00`;
+    const scheduledTimeWib = wibDateTime(scheduledDate, scheduledTime);
+    if (new Date(scheduledTimeWib) <= new Date()) {
+      setScheduleError("Jadwalnya sudah lewat. Pilih tanggal dan jam yang akan datang.");
+      return;
     }
+    setScheduleError("");
 
-    await scheduleMeeting(selectedInquiry.id, {
-      scheduledTime: finalTime,
-      meetingUrl,
-      platform,
-      adminNotes
-    });
+    try {
+      await scheduleMeeting(selectedInquiry.id, {
+        scheduledTime: scheduledTimeWib,
+        meetingUrl: meetingUrl.trim(),
+        platform,
+        adminNotes
+      });
+    } catch (error) {
+      console.error("Failed to schedule meeting", error);
+      setScheduleError("Jadwal gagal disimpan. Coba lagi sebentar lagi.");
+      return;
+    }
 
     setScheduleSuccess(true);
     await loadData();
@@ -503,6 +505,8 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
 
     return matchesSearch && matchesStatus;
   });
+
+  const scheduledMeeting = meetings.find((meet) => meet.inquiryId === selectedInquiry?.id);
 
   // Calculate top-level stats
   const statTotal = inquiries.length;
@@ -1148,7 +1152,7 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
                               Sistem telah mengirimkan konfirmasi undangan beserta URL link video meeting online ke email customer.
                             </p>
                             <div className="pt-2 flex flex-col gap-1 font-mono text-[10px] text-slate-500">
-                              <span>Link: <a href={meetingUrl} target="_blank" className="text-brand-teal underline font-bold inline-flex items-center gap-1 max-lg:break-all">{meetingUrl} <ExternalLink className="w-3 h-3" /></a></span>
+                              <span>Link: <a href={scheduledMeeting?.meetingUrl} target="_blank" rel="noreferrer" className="text-brand-teal underline font-bold inline-flex items-center gap-1 max-lg:break-all">{scheduledMeeting?.meetingUrl} <ExternalLink className="w-3 h-3" /></a></span>
                             </div>
                           </div>
                         ) : (
@@ -1157,22 +1161,30 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
                             {/* Preference Display Helper */}
                             {selectedInquiryQuestionnaire?.preferredSlots && selectedInquiryQuestionnaire.preferredSlots.length > 0 && (
                               <div className="p-3 bg-slate-50 rounded-xl space-y-1.5 text-xs">
-                                <span className="text-[10px] text-slate-400 font-black font-mono block">PILIKAN UTAMA CUSTOMER:</span>
-                                {selectedInquiryQuestionnaire.preferredSlots.map((pref, pIdx) => (
-                                  <button
-                                    type="button"
-                                    key={pIdx}
-                                    onClick={() => {
-                                      // Extract some simulated values
-                                      setScheduledDate("2026-07-10");
-                                      setScheduledTime(pIdx === 0 ? "10:00" : "14:00");
-                                    }}
-                                    className="w-full text-left p-1.5 hover:bg-slate-200 rounded text-[11px] font-bold text-slate-700 border-0 cursor-pointer flex justify-between items-center bg-transparent"
-                                  >
-                                    <span>{pref}</span>
-                                    <span className="text-[9px] text-brand-teal font-black uppercase">PILIH &rarr;</span>
-                                  </button>
-                                ))}
+                                <span className="text-[10px] text-slate-400 font-black font-mono block">PILIHAN UTAMA CUSTOMER:</span>
+                                {selectedInquiryQuestionnaire.preferredSlots.map((pref, pIdx) => {
+                                  const slot = parseMeetingSlot(pref);
+                                  const isPast = slot !== null && new Date(wibDateTime(slot.date, slot.time)) <= new Date();
+                                  return (
+                                    <button
+                                      type="button"
+                                      key={pIdx}
+                                      disabled={!slot || isPast}
+                                      onClick={() => {
+                                        if (!slot) return;
+                                        setScheduledDate(slot.date);
+                                        setScheduledTime(slot.time);
+                                        setScheduleError("");
+                                      }}
+                                      className="w-full text-left p-1.5 enabled:hover:bg-slate-200 rounded text-[11px] font-bold text-slate-700 disabled:text-slate-500 border-0 enabled:cursor-pointer flex justify-between items-center gap-2 bg-transparent"
+                                    >
+                                      <span>{pref}</span>
+                                      <span className={`text-[9px] font-black uppercase shrink-0 ${slot && !isPast ? "text-brand-teal" : "text-slate-500"}`}>
+                                        {!slot ? "Isi manual" : isPast ? "Sudah lewat" : <>PILIH &rarr;</>}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
                               </div>
                             )}
 
@@ -1185,6 +1197,7 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
                                   name="meetingDate"
                                   type="date"
                                   required
+                                  min={todayInWib()}
                                   value={scheduledDate}
                                   onChange={(e) => setScheduledDate(e.target.value)}
                                   className="nm-input bg-white text-slate-800 rounded-lg px-2.5 py-1.5 text-xs font-bold border-0 focus:outline-none"
@@ -1232,12 +1245,21 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
                                   name="meetingUrl"
                                   type="url"
                                   required
-                                  placeholder="Masukkan URL meeting"
+                                  placeholder="Tempel link ruang meeting"
                                   value={meetingUrl}
                                   onChange={(e) => setMeetingUrl(e.target.value)}
                                   className="w-full nm-input bg-white rounded-lg pl-9 pr-4 py-2.5 text-xs font-mono font-bold text-brand-teal focus:outline-none border-0"
                                 />
                               </div>
+                              <p className="text-[11px] text-slate-500 font-medium leading-relaxed">
+                                Link ini dikirim ke customer.
+                                {platform === "Google Meet" && (
+                                  <>
+                                    {" "}Belum punya?{" "}
+                                    <a href="https://meet.google.com/new" target="_blank" rel="noreferrer" className="text-brand-teal underline font-bold max-lg:inline-block max-lg:py-2">Buat ruang Google Meet</a>, lalu tempel link-nya di sini.
+                                  </>
+                                )}
+                              </p>
                             </div>
 
                             {/* Internal notes */}
@@ -1262,6 +1284,10 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
                               <Send className="w-3.5 h-3.5 text-white" />
                               <span>Konfirmasi Jadwal & Kirim Undangan HTML</span>
                             </button>
+
+                            {scheduleError && (
+                              <p role="alert" className="text-center text-[11px] text-red-600 font-bold">{scheduleError}</p>
+                            )}
 
                             {scheduleSuccess && (
                               <motion.p

@@ -11,6 +11,7 @@ import {
   Inquiry,
   Questionnaire
 } from "../lib/storage";
+import { upcomingMeetingSlots } from "../lib/meetingSlots";
 import {
   ClipboardList,
   Check,
@@ -63,6 +64,7 @@ export default function DetailedQuestionnaire({ initialInquiryId, onNavigateToAd
   const [erpSystem, setErpSystem] = useState<string>("None");
   const [customRequirements, setCustomRequirements] = useState<string>("");
 
+  const [meetingSlots] = useState(() => upcomingMeetingSlots());
   const [preferredSlots, setPreferredSlots] = useState<string[]>([]);
   const [contactNotes, setContactNotes] = useState<string>("");
   const [isInvalidToken, setIsInvalidToken] = useState<boolean>(false);
@@ -129,7 +131,9 @@ export default function DetailedQuestionnaire({ initialInquiryId, onNavigateToAd
         setDesiredModules(q.desiredModules || []);
         setErpSystem(q.erpSystem || "None");
         setCustomRequirements(q.customRequirements || "");
-        setPreferredSlots(q.preferredSlots || []);
+        // A draft can hold slots that have passed since. They are no longer shown, so they
+        // would silently use up the three choices. A submitted answer stays as it was given.
+        setPreferredSlots((q.preferredSlots || []).filter((slot) => !q.isDraft || meetingSlots.some(({ id }) => id === slot)));
         setContactNotes(q.contactNotes || "");
 
         // Load new fields
@@ -174,7 +178,7 @@ export default function DetailedQuestionnaire({ initialInquiryId, onNavigateToAd
       };
       loadQuestionnaire().catch((error) => console.error("Failed to load questionnaire", error));
     }
-  }, [inquiryId]);
+  }, [inquiryId, meetingSlots]);
 
   const handleLookupEmail = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -341,19 +345,6 @@ export default function DetailedQuestionnaire({ initialInquiryId, onNavigateToAd
       }
     }
   };
-
-  // Predefined calendar availability slots with bilingual versions
-  const AVAILABLE_MEETING_SLOTS = [
-    { id: "Senin, 13 Juli 2026 - Pagi (09:00 - 11:00 WIB)", en: "Monday, July 13, 2026 - Morning (09:00 - 11:00 GMT+7)" },
-    { id: "Senin, 13 Juli 2026 - Siang (13:30 - 15:30 WIB)", en: "Monday, July 13, 2026 - Afternoon (13:30 - 15:30 GMT+7)" },
-    { id: "Selasa, 14 Juli 2026 - Pagi (09:30 - 11:30 WIB)", en: "Tuesday, July 14, 2026 - Morning (09:30 - 11:30 GMT+7)" },
-    { id: "Selasa, 14 Juli 2026 - Sore (15:30 - 17:00 WIB)", en: "Tuesday, July 14, 2026 - Late Afternoon (15:30 - 17:00 GMT+7)" },
-    { id: "Rabu, 15 Juli 2026 - Pagi (10:00 - 12:00 WIB)", en: "Wednesday, July 15, 2026 - Morning (10:00 - 12:00 GMT+7)" },
-    { id: "Rabu, 15 Juli 2026 - Siang (14:00 - 16:00 WIB)", en: "Wednesday, July 15, 2026 - Afternoon (14:00 - 16:00 GMT+7)" },
-    { id: "Kamis, 16 Juli 2026 - Pagi (09:00 - 11:00 WIB)", en: "Thursday, July 16, 2026 - Morning (09:00 - 11:00 GMT+7)" },
-    { id: "Kamis, 16 Juli 2026 - Siang (13:30 - 15:30 WIB)", en: "Thursday, July 16, 2026 - Afternoon (13:30 - 15:30 GMT+7)" },
-    { id: "Jumat, 17 Juli 2026 - Siang (14:00 - 16:00 WIB)", en: "Friday, July 17, 2026 - Afternoon (14:00 - 16:00 GMT+7)" }
-  ];
 
   if (isInvalidToken) {
     return (
@@ -1097,7 +1088,7 @@ export default function DetailedQuestionnaire({ initialInquiryId, onNavigateToAd
                         {isEn ? "Available Time Slot Options (Choose 1 - 3 Slots)*" : "Pilihan Slot Waktu Ketersediaan (Pilih 1 - 3 Slot)*"}
                       </label>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                        {AVAILABLE_MEETING_SLOTS.map((slot) => {
+                        {meetingSlots.map((slot) => {
                           const selected = preferredSlots.includes(slot.id);
                           return (
                             <button

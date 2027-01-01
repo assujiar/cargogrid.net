@@ -25,12 +25,15 @@ const inquiries = COMPANIES.map(([company, name, role, type, volume, pain, statu
   created_at: ago(i), updated_at: ago(i),
 }));
 
+/** A date in the customer's own slot label, for example "Senin, 4 Januari 2027". */
+const slotDate = (days) => new Date(NOW + days * DAY).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" });
+
 const questionnaires = [{
   inquiry_id: "inq-0", service_types: ["Sea Freight - FCL", "Trucking - FTL", "Warehousing"], cargo_types: ["General Cargo / Box", "Reefer (Suhu Dingin)"],
   operation_scope: "both", primary_routes: "Jakarta - Surabaya - Makassar, Tanjung Priok - Singapura", fleet_size: "11-50", vendor_count: "20+",
   pain_rfq_details: "Rate vendor tersebar di WhatsApp dan spreadsheet, penawaran bisa tiga hari.", pain_dispatch_details: "", pain_tracking_details: "Customer telepon tiap hari.",
   pain_billing_details: "", desired_modules: ["commercial", "ops", "finance"], erp_system: "Accurate", custom_requirements: "",
-  preferred_slots: ["Kamis, 7 Januari - Pagi", "Jumat, 8 Januari - Siang"], contact_notes: "Hubungi lewat WhatsApp", total_expected_users: "25", roles_involved: ["sales", "ops"],
+  preferred_slots: [`${slotDate(3)} - Siang (13:30 - 15:30 WIB)`, "Senin, 13 Juli 2026 - Pagi (09:00 - 11:00 WIB)", "Kamis, 9 Juli - Pagi"], contact_notes: "Hubungi lewat WhatsApp", total_expected_users: "25", roles_involved: ["sales", "ops"],
   is_draft: false, current_step: 4, last_saved_at: ago(0), submitted_at: ago(0),
 }];
 

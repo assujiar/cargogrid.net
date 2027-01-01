@@ -105,6 +105,23 @@ async function walk(phone) {
   await screen("detail prospek");
   await page.locator(".cg-screen").evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await screen("detail prospek bawah");
+
+  const slots = page.locator("form button", { hasText: /Siang|Pagi/ });
+  await slots.first().click();
+  const inThreeDays = new Date(Date.now() + 3 * 86_400_000).toLocaleDateString("sv-SE", { timeZone: "Asia/Jakarta" });
+  check(label("PILIH fills the date and time the customer chose"), (await page.locator("#meeting-date").inputValue()) === inThreeDays && (await page.locator("#meeting-time").inputValue()) === "13:30");
+  check(label("a past or unreadable preference cannot be chosen"), (await slots.nth(1).isDisabled()) && (await slots.nth(2).isDisabled()));
+  check(label("the meeting link is not made up"), (await page.locator("#meeting-url").inputValue()) === "");
+  const saved = [];
+  page.on("request", (request) => request.method() === "POST" && request.url().includes("/rest/v1/meetings") && saved.push(request.postDataJSON()));
+  await page.getByRole("button", { name: /Kirim Undangan/ }).click();
+  await page.waitForTimeout(300);
+  check(label("no invitation without a link"), saved.length === 0);
+  await page.locator("#meeting-url").fill("https://meet.google.com/abc-defg-hij");
+  await screen("undangan meeting");
+  await page.getByRole("button", { name: /Kirim Undangan/ }).click();
+  await page.waitForTimeout(600);
+  check(label("the invitation carries that time and link"), saved.length === 1 && saved[0].scheduled_time === `${inThreeDays}T13:30:00+07:00` && saved[0].meeting_url === "https://meet.google.com/abc-defg-hij", JSON.stringify(saved));
   await page.goBack();
   await page.waitForTimeout(450);
   check(label("back closes the prospect, not the portal"), inPortal() && (await page.locator(".cg-screen").count()) === 0);

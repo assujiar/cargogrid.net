@@ -72,10 +72,11 @@ returns immediately.
 3. Put the same string in Vercel as `EMAIL_WORKER_SECRET`, then redeploy.
 4. Point a scheduler at `POST /api/email/dispatch` with
    `Authorization: Bearer <EMAIL_WORKER_SECRET>`. Any one of these is enough:
-   - **Supabase pg_cron** — no plan limits, runs every 5 minutes. The commented
+   - **Supabase pg_cron** — what production uses. No plan limits. The commented
      block at the end of the migration file sets it up.
-   - **Vercel Cron** — already declared in `vercel.json`, authenticated with
-     Vercel's own `CRON_SECRET`. Note the Hobby plan runs cron only *once a day*.
+   - **Vercel Cron** — Pro plan only, authenticated with Vercel's own
+     `CRON_SECRET`. Deliberately not in `vercel.json`: on the Hobby plan a
+     schedule more frequent than daily makes Vercel reject the whole deployment.
    - Any external pinger (cron-job.org, GitHub Actions).
 
    Running more than one is harmless: the database enforces the rate, and an

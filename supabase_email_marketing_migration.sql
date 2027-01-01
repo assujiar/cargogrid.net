@@ -1460,7 +1460,7 @@ GRANT SELECT ON public.email_campaign_overview TO authenticated;
 -- 2. Point a scheduler at POST /api/email/dispatch every few minutes, with
 --    header  Authorization: Bearer <EMAIL_WORKER_SECRET>.
 --    Any of these work; pick one:
---      * Vercel Cron (vercel.json in this repo already declares the job — note
+--      * Vercel Cron (Pro plan only, so vercel.json does not declare it — note
 --        the Hobby plan only runs cron once a day, Pro runs it per minute)
 --      * pg_cron + pg_net from inside this database (see the commented block
 --        at the end of this file — no external scheduler, no plan limits)

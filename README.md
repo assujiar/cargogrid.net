@@ -72,10 +72,11 @@ returns immediately.
 3. Put the same string in Vercel as `EMAIL_WORKER_SECRET`, then redeploy.
 4. Point a scheduler at `POST /api/email/dispatch` with
    `Authorization: Bearer <EMAIL_WORKER_SECRET>`. Any one of these is enough:
-   - **Supabase pg_cron** — no plan limits, runs every 5 minutes. The commented
+   - **Supabase pg_cron** — what production uses. No plan limits. The commented
      block at the end of the migration file sets it up.
-   - **Vercel Cron** — already declared in `vercel.json`, authenticated with
-     Vercel's own `CRON_SECRET`. Note the Hobby plan runs cron only *once a day*.
+   - **Vercel Cron** — Pro plan only, authenticated with Vercel's own
+     `CRON_SECRET`. Deliberately not in `vercel.json`: on the Hobby plan a
+     schedule more frequent than daily makes Vercel reject the whole deployment.
    - Any external pinger (cron-job.org, GitHub Actions).
 
    Running more than one is harmless: the database enforces the rate, and an
@@ -125,6 +126,35 @@ nobody performed. Clicks are the reliable metric.
 
 ```bash
 npm run test:email   # rendering, merge-tag escaping, spam scoring, CSV import
+```
+
+## Push notifications (admin portal → "Notifikasi")
+
+Alerts on a new lead, a completed questionnaire, and a first-time calculator
+contact. Standard Web Push, so one implementation covers desktop browsers,
+Android, and iPhone/iPad (iOS 16.4+), with no Firebase or Apple developer
+account.
+
+**On iPhone the portal must be on the Home Screen first.** Apple does not expose
+push to a Safari tab. Open `/admin`, Share → Add to Home Screen, open it from
+there, sign in, then enable. Android and desktop need no install.
+
+**Setup**
+
+1. Run `supabase_push_notifications_migration.sql` in the Supabase SQL Editor.
+2. `npx web-push generate-vapid-keys`, then put both values in Vercel as
+   `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`. `EMAIL_WORKER_SECRET` must be set
+   as well (see above). Redeploy.
+3. Open `/admin` on each device, tab "Notifikasi", enable, send a test.
+
+**How a notification travels.** A database trigger queues the event, and the
+server drains the queue right after the lead is stored. A send that reaches
+nobody is retried by the email dispatcher's schedule, up to three times within a
+day. Devices whose subscription has expired are removed automatically, and
+removing someone from `admin_users` stops their notifications immediately.
+
+```bash
+npm run test:push    # message text, encryption, expired devices
 ```
 
 ## Analytics & visitor tracking

@@ -12,11 +12,12 @@
  * route cannot exceed the rate even if it is called every second.
  */
 
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { requireWorker, getWorkerSupabase, requireAdmin } from "@/src/lib/email/auth";
 import { getAppBaseUrl } from "@/src/lib/appUrl";
 import { sendMail, isSmtpConfigured, getDefaultFrom } from "@/src/lib/mailer";
 import { renderCampaignEmail, buildBulkHeaders, type MergeData } from "@/src/lib/email/render";
+import { flushAdminPush } from "@/src/lib/push/server";
 
 export const runtime = "nodejs";
 // Sends happen one connection at a time against a shared mailbox; a cached
@@ -196,6 +197,8 @@ async function runDispatch(secret: string): Promise<Record<string, unknown>> {
 export async function POST(request: NextRequest) {
   const auth = requireWorker(request);
   if (auth.ok) {
+    // Borrows this schedule to retry admin notifications that failed to send.
+    after(flushAdminPush);
     const result = await runDispatch(auth.secret);
     return NextResponse.json(result, { status: result.ok ? 200 : 500 });
   }
@@ -226,6 +229,7 @@ export async function GET(request: NextRequest) {
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
+  after(flushAdminPush);
   const result = await runDispatch(auth.secret);
   return NextResponse.json(result, { status: result.ok ? 200 : 500 });
 }

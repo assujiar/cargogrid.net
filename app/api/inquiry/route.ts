@@ -3,6 +3,7 @@ import { getServiceSupabase, getSupabaseHost, describeFetchFailure, truncateDeta
 import { toInquiry, type InquiryRow } from "@/src/lib/inquiryRow";
 import { generateHtmlEmailTemplate } from "@/src/lib/emailTemplates";
 import { sendMail, isSmtpConfigured } from "@/src/lib/mailer";
+import { flushAdminPush } from "@/src/lib/push/server";
 import type { Inquiry } from "@/src/lib/storage";
 
 export const runtime = "nodejs";
@@ -113,6 +114,7 @@ export async function POST(request: NextRequest) {
   // Notifications are best-effort: a mail or audit-log problem must never cost
   // us the lead that is already safely stored above.
   await Promise.allSettled([
+    flushAdminPush(),
     deliver(
       inquiry.email,
       "[CargoGrid OS] Registrasi Audit Sistem Berhasil - Lengkapi Kuesioner Kebutuhan Anda",

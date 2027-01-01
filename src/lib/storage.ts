@@ -237,6 +237,8 @@ export async function submitQuestionnaire(inquiryId: string, qData: Partial<Ques
   const { data, error } = await supabase.rpc("upsert_questionnaire", toQuestionnaireRpcArgs(inquiryId, { ...qData, currentStep: 4 }, false)).single();
   if (error) throwSupabaseError(error);
   const updated = toQuestionnaire(data as QuestionnaireRow);
+  // The database has queued the admin notification; this asks the server to send it.
+  void fetch("/api/push/flush", { method: "POST", keepalive: true }).catch(() => undefined);
   const inquiry = await getInquiry(inquiryId);
   try {
     if (inquiry) await addEmailLog("service@cargogrid.net", `✅ [CargoGrid ALERT] Kuesioner Selesai Diisi - ${inquiry.company}`, generateHtmlEmailTemplate("admin_alert_complete", { inquiry, questionnaire: updated }), "admin_alert_complete");

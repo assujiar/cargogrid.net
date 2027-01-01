@@ -18,7 +18,7 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(message.title || "CargoGrid", {
       body: message.body || "Ada aktivitas baru di portal admin.",
-      icon: "/android-chrome-192x192.png",
+      icon: "/android-chrome-192x192.png?v=2",
       tag: message.tag,
       data: { url: message.url || "/admin" },
     }),

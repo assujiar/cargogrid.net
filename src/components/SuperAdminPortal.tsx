@@ -47,16 +47,59 @@ import {
   User,
   LogOut,
   Megaphone,
-  Bell
+  Bell,
+  CalendarDays,
+  ClipboardList,
+  Ellipsis,
+  Globe,
+  MessageCircle
 } from "lucide-react";
 import EmailMarketingPanel from "./admin/EmailMarketingPanel";
 import PushNotificationsPanel from "./admin/PushNotificationsPanel";
+import {
+  AppBar, ConfirmHost, EmailFrame, PushedScreen, ScrollLock, Segmented, askConfirm, useBackLayer, useIsPhone,
+} from "./admin/mobile";
 import { disablePush } from "../lib/push/client";
 
 interface SuperAdminPortalProps {
   onNavigateToQuestionnaire?: (inquiryId: string) => void;
   lang?: string;
 }
+
+type AdminTab = "database" | "meetings" | "outbox" | "smtp" | "marketing" | "notifications";
+
+/** The phone's tab bar. Same destinations as the desktop tabs, plus the account actions under "Lainnya". */
+const PHONE_TABS = [
+  { id: "database", label: "Prospek", title: "Prospek", icon: Users },
+  { id: "meetings", label: "Meeting", title: "Jadwal Meeting", icon: CalendarDays },
+  { id: "marketing", label: "Blasting", title: "Email Blasting", icon: Megaphone },
+  { id: "outbox", label: "Log Email", title: "Log Email", icon: Mail },
+  { id: "notifications", label: "Lainnya", title: "Lainnya", icon: Ellipsis },
+] as const;
+
+const STATUS_PILL: Record<Inquiry["status"], string> = {
+  "Inquiry Masuk": "bg-slate-100 text-slate-600",
+  "Draft Kuesioner": "bg-amber-100 text-amber-800",
+  "Kuesioner Selesai": "bg-brand-teal/15 text-brand-teal",
+  "Meeting Scheduled": "bg-emerald-100 text-emerald-800",
+};
+
+const EMAIL_TYPE_LABELS: Record<EmailLog["type"], string> = {
+  customer_welcome: "Sambutan pelanggan",
+  customer_meeting: "Undangan meeting",
+  admin_alert_new: "Info admin: lead baru",
+  admin_alert_complete: "Info admin: kuesioner selesai",
+};
+
+/** Rows a phone list shows before asking for more. */
+const PHONE_PAGE = 30;
+
+const phoneMenuRow = "w-full flex items-center gap-3 px-4 py-3 text-left text-[16px] font-semibold border-0 bg-transparent cursor-pointer";
+
+const companyName = (company: string): string => `PT ${company.replace(/^PT\.?\s+/i, "")}`;
+
+/** wa.me wants the country code and digits only. */
+const whatsappNumber = (phone: string): string => phone.replace(/\D/g, "").replace(/^0/, "62");
 
 export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id" }: SuperAdminPortalProps) {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
@@ -229,6 +272,16 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
     await supabase.auth.signOut();
   };
 
+  const confirmLogout = async () => {
+    const ok = await askConfirm({
+      title: "Keluar dari portal?",
+      message: "Notifikasi di perangkat ini ikut dimatikan sampai kamu masuk dan mengaktifkannya lagi.",
+      confirmLabel: "Keluar",
+      danger: true,
+    });
+    if (ok) await handleLogout();
+  };
+
   const [inquiries, setInquiries] = useState<Inquiry[]>([]);
   const [emails, setEmails] = useState<EmailLog[]>([]);
   const [meetings, setMeetings] = useState<Meeting[]>([]);
@@ -238,7 +291,20 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
 
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [activeTab, setActiveTab] = useState<"database" | "meetings" | "outbox" | "smtp" | "marketing" | "notifications">("database");
+  const [activeTab, setActiveTab] = useState<AdminTab>("database");
+
+  const isPhone = useIsPhone();
+
+  // Tells index.css to hide the marketing site's navbar and footer on phones.
+  useEffect(() => {
+    document.documentElement.dataset.adminApp = "";
+    return () => { delete document.documentElement.dataset.adminApp; };
+  }, []);
+
+  const openTab = (tab: AdminTab) => {
+    setActiveTab(tab);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  };
 
   // SMTP configuration is server-owned. These fields mirror deployment environment values only.
   const [smtpHost, setSmtpHost] = useState("");
@@ -312,6 +378,12 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
 
   // Email Viewer Modal
   const [viewingEmail, setViewingEmail] = useState<EmailLog | null>(null);
+
+  const [emailLimit, setEmailLimit] = useState(PHONE_PAGE);
+  useBackLayer(selectedInquiry !== null && activeTab === "database", () => setSelectedInquiry(null));
+
+  // Back from any other tab returns to the first one before leaving the portal.
+  useBackLayer(isLoggedIn && activeTab !== "database", () => openTab("database"));
 
   // Load storage states
   const loadData = async () => {
@@ -440,7 +512,7 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
 
   if (isAuthLoading) {
     return (
-      <div className="py-24 px-4 text-center text-xs font-bold text-slate-500">
+      <div className="max-lg:min-h-dvh max-lg:flex max-lg:items-center max-lg:justify-center py-24 px-4 text-center text-xs font-bold text-slate-500">
         {lang === "en" ? "Checking admin session..." : "Memeriksa sesi admin..."}
       </div>
     );
@@ -448,7 +520,7 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
 
   if (isPasswordRecovery) {
     return (
-      <div className="py-24 px-4 sm:px-6 lg:px-8 max-w-md mx-auto w-full flex-1 flex flex-col justify-center items-center relative z-10" id="admin-reset-password-page">
+      <div className="cg-admin max-lg:min-h-dvh py-24 max-lg:py-8 px-4 sm:px-6 lg:px-8 max-w-md mx-auto w-full flex-1 flex flex-col justify-center items-center relative z-10" id="admin-reset-password-page">
         <form onSubmit={handleUpdatePassword} className="w-full nm-emboss bg-[#eaf0f6]/80 backdrop-blur-md rounded-3xl p-8 sm:p-10 border-0 flex flex-col gap-5 relative">
           <h1 className="font-display font-black text-xl sm:text-2xl text-slate-900 tracking-tight text-center">
             {lang === "en" ? "Set New Password" : "Atur Password Baru"}
@@ -477,8 +549,8 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
 
   if (!isLoggedIn) {
     return (
-      <div className="py-24 px-4 sm:px-6 lg:px-8 max-w-md mx-auto w-full flex-1 flex flex-col justify-center items-center relative z-10" id="admin-login-page">
-        <div className="w-full nm-emboss bg-[#eaf0f6]/80 backdrop-blur-md rounded-3xl p-8 sm:p-10 border-0 flex flex-col gap-6 relative">
+      <div className="cg-admin max-lg:min-h-dvh py-24 max-lg:py-8 px-4 sm:px-6 lg:px-8 max-w-md mx-auto w-full flex-1 flex flex-col justify-center items-center relative z-10" id="admin-login-page">
+        <div className="w-full nm-emboss bg-[#eaf0f6]/80 backdrop-blur-md rounded-3xl p-8 sm:p-10 border-0 flex flex-col gap-6 relative max-lg:overflow-hidden">
           <div className="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-brand-orange to-brand-teal rounded-t-3xl" />
 
           <div className="text-center space-y-2">
@@ -571,10 +643,16 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
   }
 
   return (
-    <div className="py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full flex-1 flex flex-col gap-8 relative z-10" id="super-admin-portal">
+    <div className="cg-admin py-24 max-lg:pt-0 max-lg:pb-[calc(var(--cg-tabbar)+88px)] px-4 sm:px-6 lg:px-8 max-w-7xl max-lg:max-w-[752px] mx-auto w-full flex-1 flex flex-col gap-8 max-lg:gap-4 relative lg:z-10" id="super-admin-portal">
+      <ConfirmHost />
+
+      {/* Phone: large title, as on an iPhone's top-level screens */}
+      <h1 className="lg:hidden pt-[calc(env(safe-area-inset-top)+20px)] px-1 font-display font-black text-[32px] leading-tight tracking-tight text-slate-900">
+        {PHONE_TABS.find((tab) => tab.id === activeTab)?.title}
+      </h1>
 
       {/* Admin Title Banner */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div className="hidden lg:flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
           <span className="text-xs font-mono font-black text-brand-orange uppercase tracking-[0.2em] block mb-1">
             CargoGrid Admin Workspace
@@ -659,7 +737,7 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
 
       {/* Statistics Cards Row — lead-pipeline figures, so they are hidden on the
           marketing tab, which carries its own campaign-level counters. */}
-      <div className={`grid grid-cols-2 lg:grid-cols-4 gap-5 ${activeTab === "marketing" || activeTab === "notifications" ? "hidden" : ""}`}>
+      <div className={`hidden lg:grid grid-cols-2 lg:grid-cols-4 gap-5 ${activeTab === "marketing" || activeTab === "notifications" ? "lg:hidden" : ""}`}>
         {[
           { title: "TOTAL INQUIRY MASUK", val: statTotal, desc: "Lead pendaftaran awal", color: "text-slate-900", bg: "bg-slate-100" },
           { title: "DRAF KUESIONER", val: statDrafts, desc: "Draft dalam pengisian harian", color: "text-amber-600", bg: "bg-amber-500/5" },
@@ -675,17 +753,55 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
       </div>
 
       {/* Main Tab Content */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 max-lg:gap-5 items-start">
 
         {/* Tab 5: Email marketing workspace (campaigns, contacts, templates, tracker) */}
         {activeTab === "marketing" && <EmailMarketingPanel />}
 
-        {activeTab === "notifications" && <PushNotificationsPanel />}
+        {activeTab === "notifications" && (
+          <>
+            <PushNotificationsPanel />
+
+            {/* Phone only: these sit in the header and the prospect toolbar on desktop. */}
+            <nav aria-label="Akun dan tautan" className="cg-rows lg:hidden">
+              {onNavigateToQuestionnaire && (
+                <button type="button" onClick={() => onNavigateToQuestionnaire("")} className={`${phoneMenuRow} text-slate-800`}>
+                  <ClipboardList className="w-5 h-5 text-brand-teal" />
+                  <span className="flex-1">Buka form kuesioner</span>
+                  <ChevronRight className="w-5 h-5 text-slate-300" />
+                </button>
+              )}
+              <button type="button" onClick={() => window.location.assign("/")} className={`${phoneMenuRow} text-slate-800`}>
+                <Globe className="w-5 h-5 text-brand-teal" />
+                <span className="flex-1">Buka situs CargoGrid</span>
+                <ChevronRight className="w-5 h-5 text-slate-300" />
+              </button>
+              <button type="button" onClick={() => void confirmLogout()} className={`${phoneMenuRow} text-red-600`}>
+                <LogOut className="w-5 h-5" />
+                <span className="flex-1">{lang === "en" ? "Logout" : "Keluar"}</span>
+              </button>
+            </nav>
+          </>
+        )}
 
         {/* Tab 1: Prospek Table */}
         {activeTab === "database" && (
-          <div className="lg:col-span-12 space-y-6">
-            <div className="nm-emboss bg-white rounded-2xl p-5 border-0 flex flex-col sm:flex-row gap-4 items-center justify-between">
+          <div className="lg:col-span-12 space-y-6 max-lg:space-y-4">
+            {/* Phone: the pipeline figures and the status filter are the same control. */}
+            <Segmented
+              label="Filter status prospek"
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={[
+                { id: "all", label: "Semua", count: statTotal },
+                { id: "Inquiry Masuk", label: "Baru", count: inquiries.filter((i) => i.status === "Inquiry Masuk").length },
+                { id: "Draft Kuesioner", label: "Draf", count: statDrafts },
+                { id: "Kuesioner Selesai", label: "Selesai", count: statCompleted },
+                { id: "Meeting Scheduled", label: "Meeting", count: statMeetings },
+              ]}
+            />
+
+            <div className="nm-emboss max-lg:!bg-transparent max-lg:!shadow-none bg-white rounded-2xl p-5 max-lg:p-0 border-0 flex flex-col sm:flex-row gap-4 items-center justify-between">
               {/* Filter components */}
               <div className="flex flex-1 items-center gap-3 w-full">
                 <div className="relative flex-1">
@@ -695,14 +811,14 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
                     name="adminSearch"
                     aria-label="Cari berdasarkan perusahaan, nama kontak, atau email"
                     type="text"
-                    placeholder="Cari berdasarkan perusahaan, nama kontak, atau email..."
+                    placeholder={isPhone ? "Cari perusahaan, nama, email" : "Cari berdasarkan perusahaan, nama kontak, atau email..."}
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
                     className="w-full nm-input bg-slate-50/50 rounded-xl pl-10 pr-4 py-3 text-xs focus:outline-none focus:ring-1 focus:ring-brand-teal font-semibold text-slate-800"
                   />
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="hidden lg:flex items-center gap-2">
                   <Filter className="w-4 h-4 text-slate-400" />
                   <label htmlFor="admin-status-filter" className="sr-only">Filter status prospek</label>
                   <select id="admin-status-filter" name="statusFilter"
@@ -722,7 +838,7 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
               {onNavigateToQuestionnaire && (
                 <button
                   onClick={() => onNavigateToQuestionnaire("")}
-                  className="px-4 py-2.5 bg-brand-orange text-white text-xs font-black rounded-xl cursor-pointer border-0 flex items-center gap-1.5"
+                  className="px-4 py-2.5 bg-brand-orange text-white text-xs font-black rounded-xl cursor-pointer border-0 hidden lg:flex items-center gap-1.5"
                 >
                   <Sparkles className="w-4 h-4 text-white" />
                   <span>Buka Form Kuesioner</span>
@@ -735,7 +851,7 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
 
               {/* Left Column: Dossier Cards Grid */}
               <div className="lg:col-span-7 space-y-4">
-                <div className="flex items-center justify-between">
+                <div className="hidden lg:flex items-center justify-between">
                   <h3 className="font-display font-black text-sm text-slate-800 uppercase tracking-wider">
                     Hasil Filter Prospek ({filteredInquiries.length})
                   </h3>
@@ -745,6 +861,31 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
                 {filteredInquiries.length === 0 ? (
                   <div className="nm-deboss bg-slate-100 rounded-2xl py-12 text-center text-slate-400 text-xs font-bold">
                     Tidak ada data prospek yang cocok dengan pencarian Anda.
+                  </div>
+                ) : isPhone ? (
+                  <div className="cg-rows">
+                    {filteredInquiries.map((inq) => (
+                      <button key={inq.id} type="button" onClick={() => setSelectedInquiry(inq)}
+                        className="w-full flex items-center gap-2 pl-4 pr-3 py-3.5 text-left border-0 bg-transparent cursor-pointer">
+                        <span className="flex-1 min-w-0">
+                          <span className="flex items-baseline justify-between gap-3">
+                            <span className="truncate text-[16px] font-bold text-slate-900">{companyName(inq.company)}</span>
+                            <span className="shrink-0 text-[12px] text-slate-500">
+                              {new Date(inq.createdAt).toLocaleDateString("id-ID", { day: "numeric", month: "short" })}
+                            </span>
+                          </span>
+                          <span className="block truncate text-[14px] text-slate-600">{inq.name} · {inq.role}</span>
+                          <span className="block truncate text-[13px] text-slate-500 mt-0.5">
+                            {getSektorLabel(inq.companyType)} · {inq.shipmentVolume}/bulan
+                          </span>
+                          <span className="flex items-center gap-2 mt-2 min-w-0">
+                            <span className={`shrink-0 text-[12px] font-bold px-2 py-0.5 rounded-full ${STATUS_PILL[inq.status]}`}>{inq.status}</span>
+                            <span className="truncate text-[12px] text-brand-orange">{getPainLabel(inq.biggestPain)}</span>
+                          </span>
+                        </span>
+                        <ChevronRight className="w-5 h-5 shrink-0 text-slate-300" aria-hidden="true" />
+                      </button>
+                    ))}
                   </div>
                 ) : (
                   <div className="space-y-3.5">
@@ -802,31 +943,47 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
               </div>
 
               {/* Right Column: Active Dossier Questionnaire + Scheduler Detail */}
-              <div className="lg:col-span-5">
+              <div className="lg:col-span-5 max-lg:contents">
                 <AnimatePresence mode="wait">
                   {selectedInquiry ? (
                     <motion.div
                       key={selectedInquiry.id}
-                      initial={{ opacity: 0, y: 15 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: 15 }}
-                      className="nm-emboss bg-white rounded-3xl p-6 border-0 space-y-6 relative sticky top-24"
+                      initial={isPhone ? { x: "100%" } : { opacity: 0, y: 15 }}
+                      animate={isPhone ? { x: 0 } : { opacity: 1, y: 0 }}
+                      exit={isPhone ? { x: "100%" } : { opacity: 0, y: 15 }}
+                      transition={isPhone ? { duration: 0.26, ease: [0.2, 0.8, 0.2, 1] } : undefined}
+                      className="cg-screen nm-emboss bg-white rounded-3xl p-6 border-0 relative sticky top-24"
                     >
+                      <ScrollLock />
+                      <AppBar title="Detail Prospek" onBack={() => setSelectedInquiry(null)} />
+                      <div className="cg-screen-body space-y-6">
                       {/* Close detail */}
                       <button
                         onClick={() => setSelectedInquiry(null)}
-                        className="absolute top-4 right-4 p-1.5 rounded-lg nm-btn text-slate-400 hover:text-slate-700 flex items-center justify-center border-0 cursor-pointer"
+                        className="absolute top-4 right-4 p-1.5 rounded-lg nm-btn text-slate-400 hover:text-slate-700 hidden lg:flex items-center justify-center border-0 cursor-pointer"
                       >
                         <X className="w-4 h-4" />
                       </button>
 
                       {/* Header */}
                       <div className="border-b border-slate-200 pb-4">
-                        <span className="text-[10px] font-mono font-black text-brand-orange uppercase tracking-wider block">DETAIL PROSPEK</span>
-                        <h3 className="font-display font-black text-xl text-slate-900 mt-1">PT {selectedInquiry.company}</h3>
+                        <span className="text-[10px] font-mono font-black text-brand-orange uppercase tracking-wider block max-lg:hidden">DETAIL PROSPEK</span>
+                        <h3 className="font-display font-black text-xl text-slate-900 mt-1">{companyName(selectedInquiry.company)}</h3>
+                        <div className="lg:hidden grid grid-cols-3 gap-2 mt-4">
+                          {[
+                            { label: "Telepon", icon: Phone, href: `tel:${selectedInquiry.phone.replace(/[^\d+]/g, "")}` },
+                            { label: "WhatsApp", icon: MessageCircle, href: `https://wa.me/${whatsappNumber(selectedInquiry.phone)}` },
+                            { label: "Email", icon: Mail, href: `mailto:${selectedInquiry.email}` },
+                          ].map(({ label, icon: Icon, href }) => (
+                            <a key={label} href={href} target={href.startsWith("https:") ? "_blank" : undefined} rel="noreferrer"
+                              className="flex flex-col items-center gap-1 py-2.5 rounded-xl bg-white text-brand-teal text-[13px] font-bold">
+                              <Icon className="w-5 h-5" /> {label}
+                            </a>
+                          ))}
+                        </div>
                         <div className="flex flex-col gap-1 text-[11px] font-semibold text-slate-500 mt-2">
                           <span className="flex items-center gap-1.5"><Building2 className="w-3.5 h-3.5 text-slate-400" /> Kontak: {selectedInquiry.name} ({selectedInquiry.role})</span>
-                          <span className="flex items-center gap-1.5"><Phone className="w-3.5 h-3.5 text-slate-400" /> Phone: {selectedInquiry.phone} • Email: {selectedInquiry.email}</span>
+                          <span className="flex items-center gap-1.5 max-lg:break-all"><Phone className="w-3.5 h-3.5 shrink-0 text-slate-400" /> <span>Phone: {selectedInquiry.phone} • Email: {selectedInquiry.email}</span></span>
                           {(selectedInquiry.utmSource || selectedInquiry.utmCampaign || selectedInquiry.utmMedium ||
                             selectedInquiry.firstUtmSource || selectedInquiry.landingPage || selectedInquiry.referrer ||
                             selectedInquiry.clickId || selectedInquiry.visitCount) && (
@@ -909,7 +1066,7 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
                             )}
 
                             {/* Section breakdown Accordion Style */}
-                            <div className="nm-deboss bg-slate-50/50 p-4 rounded-2xl text-xs space-y-4 max-h-72 overflow-y-auto">
+                            <div className="nm-deboss bg-slate-50/50 p-4 rounded-2xl text-xs space-y-4 lg:max-h-72 lg:overflow-y-auto break-words">
 
                               {/* Sektor 1 */}
                               <div className="space-y-1">
@@ -991,7 +1148,7 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
                               Sistem telah mengirimkan konfirmasi undangan beserta URL link video meeting online ke email customer.
                             </p>
                             <div className="pt-2 flex flex-col gap-1 font-mono text-[10px] text-slate-500">
-                              <span>Link: <a href={meetingUrl} target="_blank" className="text-brand-teal underline font-bold inline-flex items-center gap-1">{meetingUrl} <ExternalLink className="w-3 h-3" /></a></span>
+                              <span>Link: <a href={meetingUrl} target="_blank" className="text-brand-teal underline font-bold inline-flex items-center gap-1 max-lg:break-all">{meetingUrl} <ExternalLink className="w-3 h-3" /></a></span>
                             </div>
                           </div>
                         ) : (
@@ -1118,9 +1275,10 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
                           </form>
                         )}
                       </div>
+                      </div>
                     </motion.div>
                   ) : (
-                    <div className="nm-emboss bg-slate-100 rounded-3xl p-10 text-center border-0 flex flex-col items-center justify-center h-96 gap-4 text-slate-400">
+                    <div className="nm-emboss bg-slate-100 rounded-3xl p-10 text-center border-0 hidden lg:flex flex-col items-center justify-center h-96 gap-4 text-slate-400">
                       <Compass className="w-12 h-12 text-slate-300 animate-spin-slow" />
                       <div>
                         <h4 className="font-display font-black text-sm text-slate-700 uppercase tracking-wider">Pilih Prospek</h4>
@@ -1156,7 +1314,7 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
 
                   return (
                     <div key={meet.id} className="nm-emboss bg-white rounded-2xl p-5 border-0 flex flex-col justify-between gap-5 relative overflow-hidden">
-                      <div className="absolute top-0 left-0 w-full h-1 bg-brand-teal" />
+                      <div className="absolute top-0 left-0 w-full h-1 bg-brand-teal max-lg:hidden" />
 
                       <div className="space-y-3">
                         <div className="flex items-center justify-between">
@@ -1170,7 +1328,7 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
 
                         <div>
                           <h4 className="font-display font-black text-lg text-slate-900">
-                            PT {companyInq.company}
+                            {companyName(companyInq.company)}
                           </h4>
                           <p className="text-xs text-slate-500 font-semibold">
                             Koordinator: {companyInq.name} ({companyInq.role})
@@ -1194,13 +1352,13 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
                       </div>
 
                       {/* Direct launch link */}
-                      <div className="border-t border-slate-100 pt-4 flex items-center justify-between">
-                        <span className="text-[10px] font-mono text-slate-400">Detail pertemuan siap</span>
+                      <div className="border-t border-slate-100 pt-4 max-lg:border-0 max-lg:pt-0 flex items-center justify-between">
+                        <span className="text-[10px] font-mono text-slate-400 max-lg:hidden">Detail pertemuan siap</span>
                         <a
                           href={meet.meetingUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[11px] font-black nm-btn bg-[#eef2f6] text-brand-teal hover:text-brand-teal-hover transition-colors cursor-pointer border-0"
+                          className="inline-flex max-lg:flex-1 items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-[11px] font-black nm-btn bg-[#eef2f6] text-brand-teal hover:text-brand-teal-hover transition-colors cursor-pointer border-0"
                         >
                           <Video className="w-3.5 h-3.5" />
                           <span>Mulai Pertemuan</span>
@@ -1220,14 +1378,47 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
 
             {/* Outbox log list (Left column) */}
             <div className="lg:col-span-6 space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="hidden lg:flex items-center justify-between">
                 <h3 className="font-display font-black text-sm text-slate-800 uppercase tracking-wider">
                   Log Transmisi Email Sistem ({emails.length})
                 </h3>
                 <span className="text-[10px] text-slate-400 font-bold font-mono">Pilih baris untuk membuka pratinjau surat HTML</span>
               </div>
 
-              <div className="space-y-3.5 max-h-[500px] overflow-y-auto pr-2">
+              {isPhone && (emails.length === 0 ? (
+                <p className="cg-rows py-12 text-center text-[14px] font-semibold text-slate-500">Belum ada email yang tercatat.</p>
+              ) : (
+                <>
+                  <div className="cg-rows">
+                    {emails.slice(0, emailLimit).map((mail) => (
+                      <button key={mail.id} type="button" onClick={() => setViewingEmail(mail)}
+                        className="w-full flex items-center gap-2 pl-4 pr-3 py-3 text-left border-0 bg-transparent cursor-pointer">
+                        <span className="flex-1 min-w-0">
+                          <span className="flex items-baseline justify-between gap-3">
+                            <span className="truncate text-[14px] text-slate-600">{mail.to}</span>
+                            <span className="shrink-0 text-[12px] text-slate-500">
+                              {new Date(mail.sentAt).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                            </span>
+                          </span>
+                          <span className="line-clamp-2 text-[15px] font-bold leading-snug text-slate-900 mt-0.5">{mail.subject}</span>
+                          <span className={`inline-block text-[12px] font-bold px-2 py-0.5 mt-1.5 rounded-full ${
+                            mail.type.startsWith("admin") ? "bg-red-50 text-red-700" : "bg-brand-teal/10 text-brand-teal"
+                          }`}>{EMAIL_TYPE_LABELS[mail.type] || mail.type}</span>
+                        </span>
+                        <ChevronRight className="w-5 h-5 shrink-0 text-slate-300" aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                  {emails.length > emailLimit && (
+                    <button type="button" onClick={() => setEmailLimit((limit) => limit + PHONE_PAGE)}
+                      className="w-full py-3 rounded-xl border-0 bg-white text-[15px] font-bold text-brand-teal cursor-pointer">
+                      Tampilkan lebih banyak ({emails.length - emailLimit})
+                    </button>
+                  )}
+                </>
+              ))}
+
+              <div className="hidden lg:block space-y-3.5 max-h-[500px] overflow-y-auto pr-2">
                 {emails.map((mail) => {
                   const isSelected = viewingEmail?.id === mail.id;
                   return (
@@ -1266,8 +1457,21 @@ export default function SuperAdminPortal({ onNavigateToQuestionnaire, lang = "id
               </div>
             </div>
 
+            {isPhone && viewingEmail && (
+              <PushedScreen title="Isi Email" onBack={() => setViewingEmail(null)}>
+                <div className="cg-rows">
+                  <div className="p-4">
+                    <h3 className="text-[18px] font-bold leading-snug text-slate-900">{viewingEmail.subject}</h3>
+                    <p className="text-[14px] text-slate-600 mt-2 break-all">Kepada {viewingEmail.to}</p>
+                    <p className="text-[13px] text-slate-500">{new Date(viewingEmail.sentAt).toLocaleString("id-ID", { dateStyle: "long", timeStyle: "short" })}</p>
+                  </div>
+                  <EmailFrame html={viewingEmail.htmlBody} title={`Isi email ${viewingEmail.subject}`} />
+                </div>
+              </PushedScreen>
+            )}
+
             {/* Simulated Email Client Preview panel (Right column) */}
-            <div className="lg:col-span-6">
+            <div className="hidden lg:block lg:col-span-6">
               <h3 className="font-display font-black text-sm text-slate-800 uppercase tracking-wider mb-4">
                 Pratinjau Email
               </h3>
@@ -1610,6 +1814,15 @@ export async function sendWelcomeEmail(customerEmail, customerName, tokenLink) {
         )}
 
       </div>
+
+      <nav aria-label="Menu portal" className="cg-tabbar lg:hidden">
+        {PHONE_TABS.map(({ id, label, icon: Icon }) => (
+          <button key={id} type="button" aria-current={activeTab === id ? "page" : undefined} onClick={() => openTab(id)}>
+            <Icon className="w-6 h-6" strokeWidth={activeTab === id ? 2.4 : 1.9} aria-hidden="true" />
+            {label}
+          </button>
+        ))}
+      </nav>
 
     </div>
   );

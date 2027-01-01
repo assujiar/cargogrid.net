@@ -9,14 +9,14 @@
  * at 25/hour actually takes. The estimate updates live for exactly that reason.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Send, Plus, Play, Pause, XCircle, Trash2, Clock, Users, ShieldCheck, FlaskConical,
   Loader2, ChevronLeft, Save, Zap, AlertTriangle, CheckCircle2, Gauge, LayoutTemplate,
   Info, Mail, TrendingUp,
 } from "lucide-react";
 import RichEmailEditor from "./RichEmailEditor";
-import { Modal } from "./EmailContactsPanel";
+import { Fab, Modal, NoticeBar, PushedScreen, Segmented, askConfirm, useIsPhone, type Notice } from "./mobile";
 import {
   listCampaigns, getCampaign, saveCampaign, deleteCampaign, countAudience, queueCampaign,
   setCampaignState, listGroups, listAllTags, listTemplates, listRecipients, runDispatchNow,
@@ -42,6 +42,21 @@ const STATUS_LABELS: Record<string, string> = {
   draft: "Draf", scheduled: "Terjadwal", sending: "Mengirim", paused: "Dijeda",
   sent: "Selesai", cancelled: "Dibatalkan", failed: "Gagal",
 };
+
+const RECIPIENT_LABELS: Record<string, string> = {
+  queued: "Antre", sending: "Dikirim", sent: "Terkirim", failed: "Gagal",
+  bounced: "Bounce", skipped: "Dilewati", cancelled: "Dibatalkan",
+};
+
+const RECIPIENT_STYLES: Record<string, string> = {
+  queued: "bg-amber-50 text-amber-700",
+  sent: "bg-emerald-50 text-emerald-700",
+  failed: "bg-red-50 text-red-600",
+  bounced: "bg-red-50 text-red-600",
+};
+
+/** Rows a phone list shows before asking for more. */
+const PHONE_PAGE = 40;
 
 /** Heading over the recipient list, which changes with what is being shown. */
 const FILTER_LABELS: Record<RecipientFilter, string> = {
@@ -101,7 +116,7 @@ export default function EmailCampaignsPanel() {
   const [tags, setTags] = useState<string[]>([]);
   const [templates, setTemplates] = useState<EmailTemplate[]>([]);
   const [loading, setLoading] = useState(true);
-  const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [notice, setNotice] = useState<Notice>(null);
   const [editing, setEditing] = useState<Partial<EmailCampaign> | null>(null);
   const [viewing, setViewing] = useState<EmailCampaignOverview | null>(null);
   const [dispatching, setDispatching] = useState(false);
@@ -138,10 +153,12 @@ export default function EmailCampaignsPanel() {
   }, [reload]);
 
   const act = async (id: string, action: "pause" | "resume" | "cancel") => {
-    const confirmations: Record<string, string> = {
-      cancel: "Batalkan kampanye ini? Semua email yang belum terkirim akan dibatalkan permanen.",
-    };
-    if (confirmations[action] && !confirm(confirmations[action])) return;
+    if (action === "cancel" && !(await askConfirm({
+      title: "Batalkan kampanye?",
+      message: "Batalkan kampanye ini? Semua email yang belum terkirim akan dibatalkan permanen.",
+      confirmLabel: "Batalkan kampanye",
+      danger: true,
+    }))) return;
     try {
       const result = await setCampaignState(id, action);
       flash("ok", `Kampanye ${action === "pause" ? "dijeda" : action === "resume" ? "dilanjutkan" : "dibatalkan"} — ${result.pending} email tersisa di antrean.`);
@@ -178,47 +195,44 @@ export default function EmailCampaignsPanel() {
 
   const card = "nm-emboss bg-white rounded-2xl border-0";
 
-  if (editing) {
-    return (
-      <CampaignComposer
-        campaign={editing}
-        groups={groups}
-        tags={tags}
-        templates={templates}
-        onBack={() => { setEditing(null); void reload(); }}
-        onFlash={flash}
-      />
-    );
-  }
-
-  if (viewing) {
-    return <CampaignDetail campaign={viewing} onBack={() => { setViewing(null); void reload(); }} onFlash={flash} />;
-  }
+  const openScreen = editing ? (
+    <CampaignComposer
+      campaign={editing}
+      groups={groups}
+      tags={tags}
+      templates={templates}
+      onBack={() => { setEditing(null); void reload(); }}
+      onFlash={flash}
+    />
+  ) : viewing ? (
+    <CampaignDetail campaign={viewing} onBack={() => { setViewing(null); void reload(); }} onFlash={flash} />
+  ) : null;
 
   return (
-    <div className="space-y-5">
-      {notice && (
-        <div className={`p-3.5 rounded-xl text-xs font-bold border ${
-          notice.kind === "ok" ? "bg-emerald-500/5 text-emerald-700 border-emerald-500/20" : "bg-red-500/5 text-red-600 border-red-500/20"
-        }`}>{notice.text}</div>
-      )}
+    <div className="min-w-0">
+    <NoticeBar notice={notice} />
+    {openScreen}
+    {/* Still mounted under an open screen on phones, so closing it returns to
+        the same scroll position. Desktop shows one or the other. */}
+    <div className={`max-lg:flex max-lg:flex-col max-lg:gap-4 lg:space-y-5 ${openScreen ? "lg:hidden" : ""}`}>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* On phones the campaigns come first; sending controls follow them. */}
+      <div className="flex max-lg:order-1 flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="font-display font-black text-base text-slate-900">Kampanye Email</h3>
+          <h3 className="font-display font-black text-base text-slate-900 max-lg:hidden">Kampanye Email</h3>
           <p className="text-[11px] text-slate-500 font-semibold mt-0.5">
             Pengiriman dibatasi per jam dan dijalankan dari antrean, jadi aman ditutup di tengah jalan.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 max-lg:w-full">
           <button type="button" onClick={() => void dispatchNow()} disabled={dispatching}
             title="Jalankan batch yang sudah jatuh tempo sekarang, tanpa menunggu penjadwal"
-            className="flex items-center gap-1.5 px-3.5 py-2 text-[11px] font-bold rounded-xl border-0 cursor-pointer bg-slate-200 text-slate-700 hover:bg-slate-300 disabled:opacity-50 transition-all">
+            className="flex max-lg:flex-1 items-center justify-center gap-1.5 px-3.5 py-2 text-[11px] font-bold rounded-xl border-0 cursor-pointer bg-slate-200 max-lg:bg-white text-slate-700 hover:bg-slate-300 disabled:opacity-50 transition-all">
             {dispatching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
             Kirim Batch Sekarang
           </button>
           <button type="button" onClick={openNew}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-[11px] font-black uppercase tracking-wider rounded-xl border-0 cursor-pointer bg-brand-teal text-white hover:bg-brand-teal-hover transition-all">
+            className="hidden lg:flex items-center gap-1.5 px-3.5 py-2 text-[11px] font-black uppercase tracking-wider rounded-xl border-0 cursor-pointer bg-brand-teal text-white hover:bg-brand-teal-hover transition-all">
             <Plus className="w-3.5 h-3.5" /> Kampanye Baru
           </button>
         </div>
@@ -228,7 +242,7 @@ export default function EmailCampaignsPanel() {
           because it is the number that actually governs throughput once more
           than one campaign is live, and it is not obvious from any single
           campaign's own rate. */}
-      <div className={`${card} p-4 flex flex-wrap items-center justify-between gap-3`}>
+      <div className={`${card} p-4 flex max-lg:order-2 flex-wrap items-center justify-between gap-3`}>
         <div className="flex items-center gap-2.5">
           <Gauge className="w-4 h-4 text-brand-teal flex-shrink-0" />
           <div>
@@ -263,7 +277,7 @@ export default function EmailCampaignsPanel() {
         const combined = active.reduce((sum, c) => sum + c.rate_per_hour, 0);
         if (active.length < 2 || combined <= globalRate) return null;
         return (
-          <div className="p-3.5 rounded-xl bg-amber-500/5 border border-amber-500/20 flex gap-2.5">
+          <div className="p-3.5 rounded-xl bg-amber-500/5 border border-amber-500/20 flex max-lg:order-3 gap-2.5">
             <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
             <p className="text-[11px] font-bold text-amber-700 leading-relaxed">
               {active.length} kampanye aktif/terjadwal dengan total {combined} email/jam, di atas plafon akun{" "}
@@ -305,13 +319,13 @@ export default function EmailCampaignsPanel() {
 
           return (
             <div key={c.id} className={`${card} p-5`}>
-              <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="flex flex-wrap max-lg:flex-nowrap max-lg:flex-col max-lg:items-stretch items-start justify-between gap-4">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className={`text-[9px] font-mono font-black px-2 py-0.5 rounded-full ${STATUS_STYLES[c.status]}`}>
                       {STATUS_LABELS[c.status]}
                     </span>
-                    <h4 className="font-display font-black text-sm text-slate-900 truncate">{c.name}</h4>
+                    <h4 className="font-display font-black text-sm max-lg:text-[17px] max-lg:w-full max-lg:order-last text-slate-900 truncate">{c.name}</h4>
                     {c.spam_score != null && (
                       <span className={`text-[9px] font-mono font-black px-2 py-0.5 rounded-full ${
                         c.spam_score < 3 ? "bg-emerald-50 text-emerald-700" : c.spam_score < 6 ? "bg-amber-50 text-amber-700" : "bg-red-50 text-red-600"
@@ -350,7 +364,7 @@ export default function EmailCampaignsPanel() {
                   )}
                 </div>
 
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap gap-1.5 max-lg:gap-2 max-lg:[&>button]:flex-1 max-lg:[&>button]:justify-center">
                   <button type="button" onClick={() => setViewing(c)}
                     className="px-3 py-1.5 text-[10px] font-bold rounded-lg border-0 cursor-pointer bg-slate-100 text-slate-700 hover:bg-slate-200 transition-all">
                     Detail
@@ -363,11 +377,16 @@ export default function EmailCampaignsPanel() {
                       </button>
                       <button type="button"
                         onClick={() => {
-                          if (!confirm(`Hapus kampanye "${c.name}" beserta seluruh riwayat pelacakannya?`)) return;
-                          void deleteCampaign(c.id).then(reload).catch((e) => flash("error", (e as Error).message));
+                          void askConfirm({
+                            title: "Hapus kampanye?",
+                            message: `Hapus kampanye "${c.name}" beserta seluruh riwayat pelacakannya?`,
+                            confirmLabel: "Hapus kampanye",
+                            danger: true,
+                          }).then((ok) => ok && deleteCampaign(c.id).then(reload))
+                            .catch((e) => flash("error", (e as Error).message));
                         }}
-                        className="p-1.5 rounded-lg border-0 cursor-pointer bg-red-50 text-red-600 hover:bg-red-100 transition-all">
-                        <Trash2 className="w-3.5 h-3.5" />
+                        className="flex items-center gap-1 p-1.5 rounded-lg border-0 cursor-pointer bg-red-50 text-red-600 hover:bg-red-100 transition-all">
+                        <Trash2 className="w-3.5 h-3.5" /> <span className="lg:sr-only text-[10px] font-bold">Hapus</span>
                       </button>
                     </>
                   )}
@@ -385,8 +404,8 @@ export default function EmailCampaignsPanel() {
                   )}
                   {active && (
                     <button type="button" onClick={() => void act(c.id, "cancel")}
-                      className="p-1.5 rounded-lg border-0 cursor-pointer bg-red-50 text-red-600 hover:bg-red-100 transition-all" title="Batalkan">
-                      <XCircle className="w-3.5 h-3.5" />
+                      className="flex items-center gap-1 p-1.5 rounded-lg border-0 cursor-pointer bg-red-50 text-red-600 hover:bg-red-100 transition-all" title="Batalkan">
+                      <XCircle className="w-3.5 h-3.5" /> <span className="lg:sr-only text-[10px] font-bold">Batalkan</span>
                     </button>
                   )}
                 </div>
@@ -395,6 +414,8 @@ export default function EmailCampaignsPanel() {
           );
         })}
       </div>
+    </div>
+    <Fab label="Kampanye" icon={Plus} onClick={openNew} />
     </div>
   );
 }
@@ -417,9 +438,12 @@ function CampaignComposer({
   const [audience, setAudience] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [spam, setSpam] = useState<SpamReport | null>(campaign.spam_report || null);
+  const spamRef = useRef<HTMLDivElement>(null);
   const [checkingSpam, setCheckingSpam] = useState(false);
   const [showTest, setShowTest] = useState(false);
   const [showSchedule, setShowSchedule] = useState(false);
+  /** Phone only: which half of the composer is on screen. Desktop shows both. */
+  const [phonePart, setPhonePart] = useState<"content" | "audience">("content");
   const [smtp, setSmtp] = useState<{ configured: boolean; reachable: boolean; from?: string; error?: string } | null>(null);
 
   const set = <K extends keyof EmailCampaign>(key: K, value: EmailCampaign[K]) =>
@@ -485,6 +509,11 @@ function CampaignComposer({
         campaignId: saved?.id,
       }) as SpamReport;
       setSpam(report);
+      setPhonePart("audience");
+      // After the panel has rendered; on desktop it is already beside the editor.
+      setTimeout(() => {
+        if (window.matchMedia("(max-width: 1023.98px)").matches) spamRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
     } catch (error) {
       onFlash("error", (error as Error).message);
     } finally {
@@ -507,14 +536,58 @@ function CampaignComposer({
     }
   };
 
+  const missing = [
+    !form.name?.trim() && "nama kampanye",
+    !form.subject?.trim() && "subjek",
+    !form.html?.trim() && "isi email",
+    !audience && "audiens",
+  ].filter(Boolean);
+
   const readyToSend = Boolean(form.name?.trim() && form.subject?.trim() && form.html?.trim() && audience && audience > 0);
   const card = "nm-emboss bg-white rounded-2xl border-0";
   const label = "text-[9px] text-slate-400 font-black font-mono uppercase tracking-wider";
   const field = "w-full nm-input bg-white rounded-lg px-3 py-2.5 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-brand-teal";
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <PushedScreen
+      title={form.id ? "Ubah Kampanye" : "Kampanye Baru"}
+      onBack={onBack}
+      action={
+        <button type="button" onClick={() => void saveDraft()} disabled={saving}
+          className="px-2 text-[16px] font-bold text-brand-teal border-0 bg-transparent cursor-pointer disabled:opacity-50">
+          {saving ? "Menyimpan…" : "Simpan"}
+        </button>
+      }
+      footer={
+        <div className="max-w-[720px] mx-auto space-y-2">
+          {missing.length > 0 && (
+            <p className="text-center text-[13px] text-slate-500">Belum diisi: {missing.join(", ")}</p>
+          )}
+          <div className="flex gap-2">
+            <button type="button" onClick={() => void checkSpam()} disabled={checkingSpam || !form.html}
+              className="flex-1 rounded-xl border-0 bg-slate-200 text-[14px] font-bold text-slate-700 cursor-pointer disabled:opacity-40">
+              {checkingSpam ? "Mengecek…" : "Cek spam"}
+            </button>
+            <button type="button" onClick={() => setShowTest(true)} disabled={!form.html || !form.subject}
+              className="flex-1 rounded-xl border-0 bg-slate-200 text-[14px] font-bold text-slate-700 cursor-pointer disabled:opacity-40">
+              Kirim tes
+            </button>
+            <button type="button" onClick={() => setShowSchedule(true)} disabled={!readyToSend}
+              className="flex-1 rounded-xl border-0 bg-brand-teal text-[14px] font-bold text-white cursor-pointer disabled:opacity-40">
+              Kirim
+            </button>
+          </div>
+        </div>
+      }
+    >
+      <Segmented
+        label="Bagian kampanye"
+        value={phonePart}
+        onChange={(part) => setPhonePart(part)}
+        options={[{ id: "content", label: "Isi email" }, { id: "audience", label: "Audiens & kecepatan" }]}
+      />
+
+      <div className="hidden lg:flex flex-wrap items-center justify-between gap-3">
         <button type="button" onClick={onBack}
           className="flex items-center gap-1.5 text-[11px] font-black text-slate-600 hover:text-brand-teal border-0 bg-transparent cursor-pointer">
           <ChevronLeft className="w-4 h-4" /> Kembali ke daftar kampanye
@@ -559,7 +632,7 @@ function CampaignComposer({
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* Left: content */}
-        <div className="xl:col-span-8 space-y-5">
+        <div className={`xl:col-span-8 space-y-5 min-w-0 ${phonePart === "content" ? "" : "max-lg:hidden"}`}>
           <div className={`${card} p-5 space-y-3`}>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="flex flex-col gap-1.5">
@@ -627,7 +700,7 @@ function CampaignComposer({
         </div>
 
         {/* Right: audience, throttle, spam */}
-        <div className="xl:col-span-4 space-y-5">
+        <div className={`xl:col-span-4 space-y-5 min-w-0 ${phonePart === "audience" ? "" : "max-lg:hidden"}`}>
           <div className={`${card} p-5 space-y-3`}>
             <div className="flex items-center gap-2">
               <Users className="w-4 h-4 text-brand-teal" />
@@ -654,7 +727,7 @@ function CampaignComposer({
                           onClick={() => set("audience_group_ids",
                             on ? (form.audience_group_ids || []).filter((id) => id !== g.id)
                                : [...(form.audience_group_ids || []), g.id])}
-                          className={`px-2.5 py-1 text-[10px] font-bold rounded-lg border-0 cursor-pointer transition-all ${
+                          className={`px-2.5 max-lg:px-3.5 py-1 text-[10px] font-bold rounded-lg max-lg:rounded-full border-0 cursor-pointer transition-all ${
                             on ? "bg-brand-teal text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                           }`}>
                           {g.name} <span className="opacity-70">({g.member_count})</span>
@@ -666,7 +739,7 @@ function CampaignComposer({
 
                 <div className="flex flex-col gap-1.5">
                   <span className={label}>Tag</span>
-                  <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                  <div className="flex flex-wrap gap-1.5 lg:max-h-28 lg:overflow-y-auto">
                     {tags.length === 0 && <span className="text-[10px] text-slate-400 font-semibold">Belum ada tag.</span>}
                     {tags.map((tag) => {
                       const on = (form.audience_tags || []).includes(tag);
@@ -675,7 +748,7 @@ function CampaignComposer({
                           onClick={() => set("audience_tags",
                             on ? (form.audience_tags || []).filter((t) => t !== tag)
                                : [...(form.audience_tags || []), tag])}
-                          className={`px-2.5 py-1 text-[10px] font-bold rounded-lg border-0 cursor-pointer transition-all ${
+                          className={`px-2.5 max-lg:px-3.5 py-1 text-[10px] font-bold rounded-lg max-lg:rounded-full border-0 cursor-pointer transition-all ${
                             on ? "bg-brand-teal text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                           }`}>
                           {tag}
@@ -749,7 +822,7 @@ function CampaignComposer({
             </div>
           </div>
 
-          {spam && <SpamPanel report={spam} />}
+          {spam && <div ref={spamRef} className="scroll-mt-28"><SpamPanel report={spam} /></div>}
         </div>
       </div>
 
@@ -767,7 +840,7 @@ function CampaignComposer({
           onLaunch={launch}
         />
       )}
-    </div>
+    </PushedScreen>
   );
 }
 
@@ -821,7 +894,7 @@ function SpamPanel({ report }: { report: SpamReport }) {
         </div>
       )}
 
-      <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+      <div className="space-y-2 lg:max-h-80 lg:overflow-y-auto lg:pr-1">
         {problems.map((issue) => (
           <div key={issue.id} className="p-2.5 rounded-lg bg-slate-50">
             <div className="flex items-start gap-2">
@@ -1035,9 +1108,12 @@ function CampaignDetail({
   const [recipients, setRecipients] = useState<EmailRecipient[]>([]);
   const [filter, setFilter] = useState<RecipientFilter>("all");
   const [loading, setLoading] = useState(true);
+  const isPhone = useIsPhone();
+  const [phoneLimit, setPhoneLimit] = useState(PHONE_PAGE);
 
   useEffect(() => {
     setLoading(true);
+    setPhoneLimit(PHONE_PAGE);
     listRecipients(campaign.id, filter)
       .then(setRecipients)
       .catch((error) => onFlash("error", (error as Error).message))
@@ -1065,12 +1141,21 @@ function CampaignDetail({
     return Array.from(grouped.entries()).sort((a, b) => a[0] - b[0]);
   }, [isEngagement, recipients]);
 
+  /** The same batches as one flat list, cut to what the phone shows so far. */
+  const phoneRows = useMemo(
+    () => batches.flatMap(([index, list]) => list.map((recipient, position) => ({
+      recipient,
+      batch: !isEngagement && position === 0 ? { index, size: list.length } : null,
+    }))).slice(0, phoneLimit),
+    [batches, isEngagement, phoneLimit],
+  );
+
   const card = "nm-emboss bg-white rounded-2xl border-0";
 
   return (
-    <div className="space-y-5">
+    <PushedScreen title="Detail Kampanye" onBack={onBack}>
       <button type="button" onClick={onBack}
-        className="flex items-center gap-1.5 text-[11px] font-black text-slate-600 hover:text-brand-teal border-0 bg-transparent cursor-pointer">
+        className="hidden lg:flex items-center gap-1.5 text-[11px] font-black text-slate-600 hover:text-brand-teal border-0 bg-transparent cursor-pointer">
         <ChevronLeft className="w-4 h-4" /> Kembali ke daftar kampanye
       </button>
 
@@ -1104,7 +1189,7 @@ function CampaignDetail({
               aria-pressed={active}
               title={active ? "Klik lagi untuk tampilkan semua" : `Tampilkan hanya penerima: ${stat.label.toLowerCase()}`}
               onClick={() => toggleFilter(stat.filter)}
-              className={`${card} p-4 text-left cursor-pointer transition-all hover:-translate-y-0.5 ${
+              className={`${card} p-4 max-lg:py-3 max-lg:first:col-span-2 text-left cursor-pointer transition-all hover:-translate-y-0.5 ${
                 active ? "ring-2 ring-brand-teal" : ""
               }`}
             >
@@ -1130,7 +1215,7 @@ function CampaignDetail({
           </div>
           <select value={filter} onChange={(e) => setFilter(e.target.value as RecipientFilter)}
             aria-label="Filter penerima"
-            className="nm-input bg-slate-50 rounded-lg px-3 py-1.5 text-[11px] font-bold text-slate-700 cursor-pointer focus:outline-none">
+            className="nm-input max-lg:w-full bg-slate-50 rounded-lg px-3 py-1.5 text-[11px] font-bold text-slate-700 cursor-pointer focus:outline-none">
             <optgroup label="Status pengiriman">
               {(["all", "queued", "sent", "bounced", "failed", "cancelled"] as const).map((value) => (
                 <option key={value} value={value}>{FILTER_CHIPS[value]}</option>
@@ -1158,7 +1243,44 @@ function CampaignDetail({
           </p>
         )}
 
-        <div className="max-h-[520px] overflow-y-auto">
+        {isPhone && !loading && (
+          <div>
+            {phoneRows.map(({ recipient: r, batch }) => (
+              <React.Fragment key={r.id}>
+                {batch && (
+                  <div className="px-4 py-2 bg-slate-50 border-b border-slate-100 flex flex-wrap justify-between gap-x-3 text-[12px] font-semibold text-slate-500">
+                    <span>Batch {batch.index + 1} · {batch.size} email</span>
+                    <span>{new Date(r.scheduled_for).toLocaleString("id-ID", { dateStyle: "short", timeStyle: "short" })}</span>
+                  </div>
+                )}
+                <div className="px-4 py-3 border-b border-slate-100">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="truncate text-[15px] font-bold text-slate-800">{r.name || r.email}</span>
+                    <span className={`shrink-0 text-[12px] font-bold px-2 py-0.5 rounded-full ${RECIPIENT_STYLES[r.status] || "bg-slate-100 text-slate-500"}`}>
+                      {RECIPIENT_LABELS[r.status] || r.status}
+                    </span>
+                  </div>
+                  {r.name && <p className="truncate text-[13px] text-slate-500">{r.email}</p>}
+                  <p className="text-[12px] text-slate-500 mt-1">
+                    {timestampFor(r, filter)}
+                    {r.open_count > 0 && ` · dibuka ${r.open_count}×`}
+                    {r.click_count > 0 && ` · diklik ${r.click_count}×`}
+                    {r.unsubscribed_at && " · berhenti"}
+                  </p>
+                  {r.last_error && <p className="text-[12px] text-red-600 mt-1 break-words">{r.last_error}</p>}
+                </div>
+              </React.Fragment>
+            ))}
+            {recipients.length > phoneLimit && (
+              <button type="button" onClick={() => setPhoneLimit((limit) => limit + PHONE_PAGE)}
+                className="w-full py-3 border-0 bg-transparent text-[15px] font-bold text-brand-teal cursor-pointer">
+                Tampilkan lebih banyak ({recipients.length - phoneLimit})
+              </button>
+            )}
+          </div>
+        )}
+
+        {!isPhone && <div className="max-h-[520px] overflow-y-auto">
           {batches.map(([index, list]) => (
             <div key={index}>
               {/* Batch headers only make sense while the list is the send queue.
@@ -1212,7 +1334,7 @@ function CampaignDetail({
               </table>
             </div>
           ))}
-        </div>
+        </div>}
 
         {filter === "opened" && recipients.length > 0 && (
           <p className="p-3 text-[10px] font-semibold text-slate-500 bg-slate-50 border-t border-slate-100 leading-relaxed">
@@ -1222,7 +1344,7 @@ function CampaignDetail({
           </p>
         )}
       </div>
-    </div>
+    </PushedScreen>
   );
 }
 

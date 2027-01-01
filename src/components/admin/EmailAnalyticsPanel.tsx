@@ -22,7 +22,11 @@ import {
   TrendingUp, Loader2, Mail, MousePointerClick, AlertTriangle, UserMinus, Info, Eye,
 } from "lucide-react";
 import { listCampaigns, listEvents, topClickedLinks, type CampaignEvent } from "../../lib/email/marketingClient";
+import { useIsPhone } from "./mobile";
 import type { EmailCampaignOverview } from "../../lib/email/types";
+
+/** Events the phone list shows before asking for more. */
+const PHONE_PAGE = 20;
 
 const EVENT_LABELS: Record<string, { label: string; tone: string }> = {
   sent: { label: "Terkirim", tone: "text-emerald-600" },
@@ -41,6 +45,8 @@ export default function EmailAnalyticsPanel() {
   const [selected, setSelected] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const isPhone = useIsPhone();
+  const [eventLimit, setEventLimit] = useState(PHONE_PAGE);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -86,20 +92,20 @@ export default function EmailAnalyticsPanel() {
   const card = "nm-emboss bg-white rounded-2xl border-0";
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 max-lg:space-y-4">
       {error && (
         <div className="p-3.5 rounded-xl text-xs font-bold bg-red-500/5 text-red-600 border border-red-500/20">{error}</div>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="font-display font-black text-base text-slate-900">Email Tracker</h3>
+          <h3 className="font-display font-black text-base text-slate-900 max-lg:hidden">Email Tracker</h3>
           <p className="text-[11px] text-slate-500 font-semibold mt-0.5">
             Angka gabungan dari {totals.campaigns} kampanye yang sudah mengirim.
           </p>
         </div>
         <select value={selected} onChange={(e) => setSelected(e.target.value)} aria-label="Pilih kampanye"
-          className="nm-input bg-white rounded-xl px-3 py-2 text-[11px] font-bold text-slate-700 cursor-pointer focus:outline-none">
+          className="nm-input max-lg:w-full bg-white rounded-xl px-3 py-2 text-[11px] font-bold text-slate-700 cursor-pointer focus:outline-none">
           <option value="">Semua kampanye</option>
           {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
@@ -114,7 +120,7 @@ export default function EmailAnalyticsPanel() {
           { label: "BOUNCE RATE", value: `${rate(totals.bounced, totals.attempted)}%`, sub: `${totals.bounced} alamat`, icon: AlertTriangle, tone: totals.attempted > 0 && rate(totals.bounced, totals.attempted) > 5 ? "text-red-600" : "text-slate-600" },
           { label: "BERHENTI", value: `${rate(totals.unsubscribed, totals.sent)}%`, sub: `${totals.unsubscribed} kontak`, icon: UserMinus, tone: "text-slate-500" },
         ].map((stat) => (
-          <div key={stat.label} className={`${card} p-4`}>
+          <div key={stat.label} className={`${card} p-4 max-lg:first:col-span-2`}>
             <div className="flex items-center gap-1.5">
               <stat.icon className="w-3 h-3 text-slate-300" />
               <span className="font-mono text-[9px] font-black text-slate-400 tracking-wider">{stat.label}</span>
@@ -158,13 +164,42 @@ export default function EmailAnalyticsPanel() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 max-lg:gap-4 items-start">
         {/* Per-campaign table */}
         <div className={`${card} overflow-hidden`}>
           <h4 className="p-4 font-display font-black text-sm text-slate-800 border-b border-slate-100">
             Performa per Kampanye
           </h4>
-          <div className="overflow-x-auto max-h-[460px] overflow-y-auto">
+          {isPhone && (sentCampaigns.length === 0 ? (
+            <p className="px-6 py-10 text-center text-[14px] font-semibold text-slate-500">
+              {loading ? "Memuat…" : "Belum ada kampanye yang terkirim."}
+            </p>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {sentCampaigns.map((c) => (
+                <li key={c.id} className="px-4 py-3.5">
+                  <p className="text-[15px] font-bold leading-snug text-slate-900">{c.name}</p>
+                  <p className="text-[12px] text-slate-500">
+                    {c.completed_at ? new Date(c.completed_at).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" }) : "Sedang berjalan"}
+                  </p>
+                  <dl className="grid grid-cols-4 gap-2 mt-2">
+                    {[
+                      { label: "Kirim", value: c.sent_count, tone: "text-slate-800" },
+                      { label: "Buka", value: `${c.open_rate ?? 0}%`, tone: "text-brand-teal" },
+                      { label: "Klik", value: `${c.click_rate ?? 0}%`, tone: "text-blue-600" },
+                      { label: "Bounce", value: `${c.bounce_rate ?? 0}%`, tone: (c.bounce_rate ?? 0) > 5 ? "text-red-600" : "text-slate-600" },
+                    ].map((metric) => (
+                      <div key={metric.label} className="flex flex-col-reverse">
+                        <dt className="text-[12px] text-slate-500">{metric.label}</dt>
+                        <dd className={`text-[17px] font-bold ${metric.tone}`}>{metric.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </li>
+              ))}
+            </ul>
+          ))}
+          {!isPhone && <div className="overflow-x-auto max-h-[460px] overflow-y-auto">
             <table className="w-full text-left">
               <thead className="bg-slate-50 sticky top-0">
                 <tr>{["Kampanye", "Kirim", "Buka", "Klik", "Bounce"].map((h) => (
@@ -201,10 +236,10 @@ export default function EmailAnalyticsPanel() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </div>}
         </div>
 
-        <div className="space-y-5">
+        <div className="space-y-5 max-lg:space-y-4 min-w-0">
           {/* Clicked links — only meaningful scoped to one campaign */}
           {selected && (
             <div className={`${card} overflow-hidden`}>
@@ -214,10 +249,10 @@ export default function EmailAnalyticsPanel() {
               {links.length === 0 ? (
                 <p className="p-6 text-center text-[11px] font-bold text-slate-400">Belum ada klik tercatat.</p>
               ) : (
-                <ul className="divide-y divide-slate-100 max-h-52 overflow-y-auto">
+                <ul className="divide-y divide-slate-100 lg:max-h-52 lg:overflow-y-auto">
                   {links.map((link) => (
                     <li key={link.url} className="p-3 flex items-center justify-between gap-3">
-                      <span className="text-[10px] font-mono text-slate-600 truncate" title={link.url}>{link.url}</span>
+                      <span className="text-[10px] font-mono text-slate-600 truncate max-lg:whitespace-normal max-lg:break-all" title={link.url}>{link.url}</span>
                       <span className="text-[10px] font-mono font-black text-brand-teal whitespace-nowrap">{link.clicks}×</span>
                     </li>
                   ))}
@@ -234,20 +269,20 @@ export default function EmailAnalyticsPanel() {
             {events.length === 0 ? (
               <p className="p-6 text-center text-[11px] font-bold text-slate-400">Belum ada aktivitas.</p>
             ) : (
-              <ul className="divide-y divide-slate-100 max-h-[380px] overflow-y-auto">
-                {events.map((event) => {
+              <ul className="divide-y divide-slate-100 lg:max-h-[380px] lg:overflow-y-auto">
+                {(isPhone ? events.slice(0, eventLimit) : events).map((event) => {
                   const meta = EVENT_LABELS[event.type] || { label: event.type, tone: "text-slate-500" };
                   return (
                     <li key={event.id} className="px-4 py-2.5 flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <span className={`text-[11px] font-black ${meta.tone}`}>{meta.label}</span>
                         {event.url && (
-                          <span className="block text-[9px] font-mono text-slate-400 truncate max-w-[240px]" title={event.url}>
+                          <span className="block text-[9px] font-mono text-slate-400 truncate lg:max-w-[240px]" title={event.url}>
                             {event.url}
                           </span>
                         )}
                         {event.detail && (
-                          <span className="block text-[9px] text-red-400 font-semibold truncate max-w-[240px]" title={event.detail}>
+                          <span className="block text-[9px] text-red-400 font-semibold truncate lg:max-w-[240px]" title={event.detail}>
                             {event.detail}
                           </span>
                         )}
@@ -259,6 +294,12 @@ export default function EmailAnalyticsPanel() {
                   );
                 })}
               </ul>
+            )}
+            {isPhone && events.length > eventLimit && (
+              <button type="button" onClick={() => setEventLimit((limit) => limit + PHONE_PAGE)}
+                className="w-full border-0 bg-transparent text-[15px] font-bold text-brand-teal cursor-pointer">
+                Tampilkan lebih banyak ({events.length - eventLimit})
+              </button>
             )}
           </div>
         </div>
